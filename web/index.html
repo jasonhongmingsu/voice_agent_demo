@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="OpenAI Realtime restaurant voice-agent testing console" />
+    <title>Realtime Voice Lab</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true"><span></span></div>
+          <div>
+            <p class="eyebrow">VOICE AGENT TEST CONSOLE</p>
+            <h1>Realtime Voice Lab</h1>
+          </div>
+        </div>
+        <div class="session-pill" id="sessionPill">
+          <span class="status-dot"></span>
+          <span id="sessionStatus">未连接</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <aside class="control-panel panel">
+          <div class="panel-heading">
+            <p class="section-label">SESSION</p>
+            <h2>测试设置</h2>
+          </div>
+
+          <label class="field-label" for="modelSelect">Realtime 模型</label>
+          <select id="modelSelect" class="select-control" data-session-control>
+            <option value="gpt-realtime-2.1">GPT-Realtime-2.1 · 完整版</option>
+            <option value="gpt-realtime-2.1-mini">GPT-Realtime-2.1 mini · 更快低成本</option>
+          </select>
+          <p class="field-help">模型在会话建立时锁定；切换后请开始一条新会话。</p>
+
+          <label class="field-label" for="profileSelect">工具定义</label>
+          <select id="profileSelect" class="select-control" data-session-control>
+            <option value="optimized">Optimized 修正版</option>
+            <option value="company">Company 截图版</option>
+          </select>
+          <p class="field-help">修正版用于正常测试，截图版用于公平对照。</p>
+
+          <label class="field-label" for="micSelect">麦克风</label>
+          <select id="micSelect" class="select-control" data-session-control>
+            <option value="">系统默认麦克风</option>
+          </select>
+
+          <details class="advanced-settings">
+            <summary>高级 Realtime 参数</summary>
+            <div class="advanced-settings-body">
+              <div class="config-grid">
+                <label>
+                  <span>Voice</span>
+                  <select id="voiceSelect" class="select-control" data-session-control>
+                    <option value="ash">ash</option>
+                    <option value="marin">marin · 推荐</option>
+                    <option value="cedar">cedar · 推荐</option>
+                    <option value="alloy">alloy</option>
+                    <option value="ballad">ballad</option>
+                    <option value="coral">coral</option>
+                    <option value="echo">echo</option>
+                    <option value="sage">sage</option>
+                    <option value="shimmer">shimmer</option>
+                    <option value="verse">verse</option>
+                  </select>
+                </label>
+                <label>
+                  <span>语速</span>
+                  <input id="speedInput" type="number" min="0.25" max="1.5" step="0.05" value="1" data-session-control />
+                </label>
+                <label>
+                  <span>推理强度</span>
+                  <select id="reasoningSelect" class="select-control" data-session-control>
+                    <option value="default">模型默认</option>
+                    <option value="minimal">minimal</option>
+                    <option value="low">low</option>
+                    <option value="medium">medium</option>
+                    <option value="high">high</option>
+                    <option value="xhigh">xhigh</option>
+                  </select>
+                </label>
+                <label>
+                  <span>单轮输出上限</span>
+                  <select id="maxTokensSelect" class="select-control" data-session-control>
+                    <option value="inf">模型上限</option>
+                    <option value="256">256</option>
+                    <option value="512">512</option>
+                    <option value="1024">1024</option>
+                    <option value="2048">2048</option>
+                    <option value="4096">4096</option>
+                  </select>
+                </label>
+                <label>
+                  <span>输出模式</span>
+                  <select id="outputModalitySelect" class="select-control" data-session-control>
+                    <option value="audio">语音 + 转写</option>
+                    <option value="text">仅文字</option>
+                  </select>
+                </label>
+                <label>
+                  <span>工具选择</span>
+                  <select id="toolChoiceSelect" class="select-control" data-session-control>
+                    <option value="auto">auto</option>
+                    <option value="none">none</option>
+                    <option value="required">required</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="config-section">
+                <p>轮次检测</p>
+                <label>
+                  <span>VAD 类型</span>
+                  <select id="vadTypeSelect" class="select-control" data-session-control>
+                    <option value="semantic_vad">Semantic VAD</option>
+                    <option value="server_vad">Server VAD</option>
+                  </select>
+                </label>
+                <div id="semanticVadFields">
+                  <label>
+                    <span>Eagerness</span>
+                    <select id="eagernessSelect" class="select-control" data-session-control>
+                      <option value="auto">auto / medium</option>
+                      <option value="low">low · 等更久</option>
+                      <option value="medium">medium</option>
+                      <option value="high">high · 更快响应</option>
+                    </select>
+                  </label>
+                </div>
+                <div id="serverVadFields" class="config-grid" hidden>
+                  <label>
+                    <span>音量阈值 0-1</span>
+                    <input id="thresholdInput" type="number" min="0" max="1" step="0.05" value="0.5" data-session-control />
+                  </label>
+                  <label>
+                    <span>前置音频 ms</span>
+                    <input id="prefixPaddingInput" type="number" min="0" max="5000" step="50" value="300" data-session-control />
+                  </label>
+                  <label>
+                    <span>静音结束 ms</span>
+                    <input id="silenceDurationInput" type="number" min="100" max="5000" step="50" value="500" data-session-control />
+                  </label>
+                  <label>
+                    <span>空闲提醒</span>
+                    <select id="idleTimeoutSelect" class="select-control" data-session-control>
+                      <option value="off">关闭</option>
+                      <option value="5000">5 秒</option>
+                      <option value="10000">10 秒</option>
+                      <option value="20000">20 秒</option>
+                      <option value="30000">30 秒</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="toggle-row">
+                  <input id="interruptResponseInput" type="checkbox" checked data-session-control />
+                  <span>允许用户打断 Agent</span>
+                </label>
+                <label class="toggle-row">
+                  <input id="createResponseInput" type="checkbox" checked data-session-control />
+                  <span>检测到说完后自动回复</span>
+                </label>
+              </div>
+
+              <div class="config-section">
+                <p>输入音频与转写</p>
+                <label>
+                  <span>降噪方式</span>
+                  <select id="noiseReductionSelect" class="select-control" data-session-control>
+                    <option value="near_field">near_field · 耳麦</option>
+                    <option value="far_field">far_field · 电脑/会议室</option>
+                    <option value="off">关闭</option>
+                  </select>
+                </label>
+                <label>
+                  <span>转写模型</span>
+                  <select id="transcriptionModelSelect" class="select-control" data-session-control>
+                    <option value="gpt-4o-mini-transcribe">gpt-4o-mini-transcribe</option>
+                    <option value="gpt-4o-transcribe">gpt-4o-transcribe</option>
+                    <option value="whisper-1">whisper-1</option>
+                    <option value="off">关闭用户转写</option>
+                  </select>
+                </label>
+                <label>
+                  <span>转写语言</span>
+                  <input id="transcriptionLanguageInput" type="text" value="en" maxlength="16" placeholder="auto / en / zh" data-session-control />
+                </label>
+                <label>
+                  <span>转写提示词（可选）</span>
+                  <textarea id="transcriptionPromptInput" maxlength="500" rows="2" placeholder="可填写菜名或专有词" data-session-control></textarea>
+                </label>
+                <label class="toggle-row">
+                  <input id="parallelToolCallsInput" type="checkbox" checked data-session-control />
+                  <span>允许并行工具调用</span>
+                </label>
+              </div>
+              <p class="config-footnote">音频格式固定为浏览器兼容的 PCM16 / 24kHz。</p>
+            </div>
+          </details>
+
+          <div class="model-card">
+            <span>ACTIVE MODEL</span>
+            <strong id="modelName">gpt-realtime-2.1</strong>
+            <small id="voiceName">Voice · ash</small>
+            <small id="sessionIdLabel">尚未创建会话</small>
+          </div>
+
+          <button class="primary-button" id="startButton" type="button">
+            <span class="button-icon" aria-hidden="true"></span>
+            开始语音会话
+          </button>
+          <button class="secondary-button" id="stopButton" type="button" disabled>
+            结束本次会话
+          </button>
+          <button class="ghost-button" id="newSessionButton" type="button">
+            新建空白会话
+          </button>
+
+          <div class="privacy-note">
+            <strong>Key 保留在后端</strong>
+            <span>浏览器只传输音频与界面事件，不会读取你的 API Key。</span>
+          </div>
+        </aside>
+
+        <section class="conversation-panel panel">
+          <div class="conversation-header">
+            <div>
+              <p class="section-label">LIVE CONVERSATION</p>
+              <h2>多轮语音对话</h2>
+            </div>
+            <div class="voice-state" id="voiceState">
+              <div class="voice-bars" aria-hidden="true">
+                <i></i><i></i><i></i><i></i>
+              </div>
+              <span id="voiceStateText">等待开始</span>
+            </div>
+          </div>
+
+          <div class="timeline" id="timeline" aria-live="polite">
+            <div class="empty-state" id="emptyState">
+              <div class="empty-orb" aria-hidden="true"></div>
+              <h3>开始一段真实的语音点餐</h3>
+              <p>你和 Agent 的转写、工具参数与执行结果都会按时间显示在这里。</p>
+              <div class="example-prompt">
+                试着说 “I'd like two popcorn chicken for pickup.”
+              </div>
+            </div>
+          </div>
+
+          <form class="text-composer" id="textForm">
+            <input
+              id="textInput"
+              type="text"
+              autocomplete="off"
+              placeholder="也可以输入文字测试当前多轮会话"
+              disabled
+            />
+            <button type="submit" id="sendButton" disabled>发送</button>
+          </form>
+        </section>
+
+        <aside class="inspector-panel panel">
+          <div class="panel-heading">
+            <p class="section-label">MOCK STATE</p>
+            <h2>购物车状态</h2>
+          </div>
+          <div class="cart-list" id="cartList">
+            <div class="cart-empty">等待工具写入购物车</div>
+          </div>
+          <div class="cart-summary">
+            <span>菜品种类</span>
+            <strong id="cartCount">0</strong>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="history-section">
+            <div class="history-heading">
+              <div>
+                <p class="section-label">SAVED SESSIONS</p>
+                <h3>后端会话记录</h3>
+              </div>
+              <button id="refreshHistoryButton" type="button">刷新</button>
+            </div>
+            <div class="session-history-list" id="sessionHistoryList">
+              <div class="history-empty">还没有保存的会话</div>
+            </div>
+            <button class="clear-history-button" id="clearHistoryButton" type="button">
+              删除全部已结束记录
+            </button>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="legend">
+            <p class="section-label">HOW TO READ</p>
+            <div><span class="legend-dot user"></span>你的语音转写</div>
+            <div><span class="legend-dot agent"></span>Agent 回复转写</div>
+            <div><span class="legend-dot tool"></span>工具名、参数和结果</div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <template id="messageTemplate">
+      <article class="message-row">
+        <div class="message-meta"></div>
+        <div class="message-bubble"></div>
+      </article>
+    </template>
+
+    <template id="toolTemplate">
+      <article class="tool-card">
+        <div class="tool-card-header">
+          <div>
+            <span class="tool-kicker">FUNCTION CALL</span>
+            <h3 class="tool-name"></h3>
+          </div>
+          <span class="tool-status">准备调用</span>
+        </div>
+        <div class="tool-section">
+          <span>参数</span>
+          <pre class="tool-arguments"></pre>
+        </div>
+        <div class="tool-section tool-result-section" hidden>
+          <span>Mock 结果</span>
+          <pre class="tool-result"></pre>
+        </div>
+        <div class="approval-actions" hidden>
+          <button type="button" class="approve-button">批准下单</button>
+          <button type="button" class="reject-button">拒绝</button>
+        </div>
+      </article>
+    </template>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

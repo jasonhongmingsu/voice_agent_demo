@@ -1,0 +1,36 @@
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/
+.venv/
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+logs/*.jsonl
+eval_results/*.json
+data/*.sqlite3*
+recordings/
+audio_captures/
+
+# The real company prompt can contain proprietary business logic.
+prompts/company_agent.txt
+
+# Keep shared Obsidian settings, but ignore per-device UI state and caches.
+knowledge-base/.obsidian/workspace.json
+knowledge-base/.obsidian/workspace-mobile.json
+knowledge-base/.obsidian/cache/
+knowledge-base/.trash/
+
+# Credentials and signing material.
+*.pem
+*.key
+*.p12
+*.pfx

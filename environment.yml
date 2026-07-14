@@ -1,0 +1,12 @@
+name: openai-realtime-agent
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - portaudio=19.7.0
+  - pip:
+      - -e .
+      - pytest>=9.1,<10
+      - pytest-asyncio>=1.4,<2
+

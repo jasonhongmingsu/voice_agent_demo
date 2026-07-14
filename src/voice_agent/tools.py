@@ -1,0 +1,234 @@
+from __future__ import annotations
+
+import json
+from typing import Annotated, Any, Literal
+
+from agents import RunContextWrapper, function_tool
+from pydantic import BaseModel, Field
+
+from voice_agent.context import AppContext
+
+
+ToolProfile = Literal["company", "optimized"]
+
+
+class OptionInput(BaseModel):
+    name: str | None = Field(default=None, description="Combo or modifier name")
+    quantity: int | None = Field(default=None, ge=1, description="Combo or modifier quantity")
+
+
+class CartItemInput(BaseModel):
+    dishName: str = Field(description="Dish name exactly as shown on the menu")
+    dishId: int = Field(description="Numeric dish ID shown in square brackets on the menu")
+    sizeName: str | None = Field(default=None, description="Selected size, when the dish has sizes")
+    quantity: int = Field(ge=1, description="Quantity of this dish")
+    comboSelections: list[OptionInput] | None = Field(
+        default=None,
+        description="All confirmed combo or modifier selections for this dish",
+    )
+
+
+COMPANY_DESCRIPTIONS = {
+    "add_or_update_cart_by_id": (
+        "You must call this tool immediately after the customer indicates that they have "
+        "completed their order and have no other dishes to order. Before calling it, ensure "
+        "all dishes ordered by the customer have been added to the shopping cart."
+    ),
+    "add_multiple_items": (
+        "List of information for all dishes. Each dish contains dishName, dishId, sizeName, "
+        "quantity, and comboSelections (all combo selections of each dish)."
+    ),
+    "add_or_update_cart": (
+        "You must call this tool immediately after the customer completes ordering a dish, "
+        "after all combo options are confirmed or if no combo options exist. This tool updates "
+        "the cart with the complete dish details. Do not skip this step."
+    ),
+    "place_order": (
+        "You must call this tool immediately after the customer indicates that they have "
+        "completed their order and have no other dishes to order. Before calling it, ensure "
+        "all dishes ordered by the customer have been added to the shopping cart."
+    ),
+}
+
+
+OPTIMIZED_DESCRIPTIONS = {
+    "add_or_update_cart_by_id": (
+        "Update an item that is already in the cart after the customer changes its quantity, "
+        "size, or options. Use the menu dishId to identify the item. Do not use this tool to "
+        "place the final order."
+    ),
+    "add_multiple_items": (
+        "Add two or more fully specified dishes from one customer turn in a single call. Every "
+        "item must contain the exact menu dishName and dishId, quantity, and all confirmed "
+        "size or combo selections."
+    ),
+    "add_or_update_cart": (
+        "Add one fully specified dish to the cart immediately after its required options are "
+        "confirmed. Use the exact menu dishName and dishId. Do not wait until the end of the order."
+    ),
+    "place_order": (
+        "Place the pickup order only after the customer explicitly says they are finished and "
+        "the cart already contains every requested dish. Pass an empty orderNotes list when the "
+        "customer has no notes. Never use this tool to add or update a dish."
+    ),
+}
+
+
+def _result(payload: dict[str, Any]) -> str:
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def _options(value: list[OptionInput] | None) -> list[dict[str, Any]] | None:
+    if value is None:
+        return None
+    return [option.model_dump() for option in value]
+
+
+def _add_or_update_cart_by_id(
+    context: RunContextWrapper[AppContext],
+    orderType: Annotated[str, Field(description="Delivery method for the order, normally pickup")],
+    dishName: Annotated[str, Field(description="Dish name exactly as shown on the menu")],
+    dishId: Annotated[int, Field(description="Numeric dish ID from the menu")],
+    quantity: Annotated[int, Field(ge=1, description="Quantity of this dish")],
+    sizeName: Annotated[str | None, Field(description="Selected size, if applicable")] = None,
+    options: Annotated[
+        list[OptionInput] | None,
+        Field(description="All confirmed combo or modifier selections"),
+    ] = None,
+) -> str:
+    result = context.context.backend.add_or_update_cart(
+        order_type=orderType,
+        dish_name=dishName,
+        dish_id=dishId,
+        quantity=quantity,
+        size_name=sizeName,
+        options=_options(options),
+        source_tool="add_or_update_cart_by_id",
+    )
+    context.context.event_log.record(
+        "mock_tool_executed",
+        tool="add_or_update_cart_by_id",
+        arguments={
+            "orderType": orderType,
+            "dishName": dishName,
+            "dishId": dishId,
+            "sizeName": sizeName,
+            "quantity": quantity,
+            "options": _options(options),
+        },
+        result=result,
+    )
+    return _result(result)
+
+
+def _add_or_update_cart(
+    context: RunContextWrapper[AppContext],
+    orderType: Annotated[str, Field(description="Delivery method for the order, normally pickup")],
+    dishName: Annotated[str, Field(description="Dish name exactly as shown on the menu")],
+    dishId: Annotated[int, Field(description="Numeric dish ID from the menu")],
+    quantity: Annotated[int, Field(ge=1, description="Quantity of this dish")],
+    sizeName: Annotated[str | None, Field(description="Selected size, if applicable")] = None,
+    options: Annotated[
+        list[OptionInput] | None,
+        Field(description="All confirmed combo or modifier selections"),
+    ] = None,
+) -> str:
+    result = context.context.backend.add_or_update_cart(
+        order_type=orderType,
+        dish_name=dishName,
+        dish_id=dishId,
+        quantity=quantity,
+        size_name=sizeName,
+        options=_options(options),
+        source_tool="add_or_update_cart",
+    )
+    context.context.event_log.record(
+        "mock_tool_executed",
+        tool="add_or_update_cart",
+        arguments={
+            "orderType": orderType,
+            "dishName": dishName,
+            "dishId": dishId,
+            "sizeName": sizeName,
+            "quantity": quantity,
+            "options": _options(options),
+        },
+        result=result,
+    )
+    return _result(result)
+
+
+def _add_multiple_items(
+    context: RunContextWrapper[AppContext],
+    orderType: Annotated[str, Field(description="Delivery method for the order, normally pickup")],
+    itemList: Annotated[
+        list[CartItemInput] | None,
+        Field(description="List of fully specified dishes to add"),
+    ] = None,
+) -> str:
+    items = [item.model_dump() for item in itemList] if itemList else None
+    result = context.context.backend.add_multiple_items(
+        order_type=orderType,
+        item_list=items,
+    )
+    context.context.event_log.record(
+        "mock_tool_executed",
+        tool="add_multiple_items",
+        arguments={"orderType": orderType, "itemList": items},
+        result=result,
+    )
+    return _result(result)
+
+
+def _place_order(
+    context: RunContextWrapper[AppContext],
+    orderType: Annotated[str, Field(description="Delivery method for the order, normally pickup")],
+    orderNotes: Annotated[
+        list[str],
+        Field(description="Order-level notes such as allergies; use an empty list for no notes"),
+    ],
+) -> str:
+    result = context.context.backend.place_order(
+        order_type=orderType,
+        order_notes=orderNotes,
+    )
+    context.context.event_log.record(
+        "mock_tool_executed",
+        tool="place_order",
+        arguments={"orderType": orderType, "orderNotes": orderNotes},
+        result=result,
+    )
+    return _result(result)
+
+
+def build_voice_tools(profile: ToolProfile):
+    descriptions = COMPANY_DESCRIPTIONS if profile == "company" else OPTIMIZED_DESCRIPTIONS
+    strict_mode = profile == "optimized"
+    return [
+        function_tool(
+            name_override="add_or_update_cart_by_id",
+            description_override=descriptions["add_or_update_cart_by_id"],
+            use_docstring_info=False,
+            strict_mode=strict_mode,
+        )(_add_or_update_cart_by_id),
+        function_tool(
+            name_override="add_multiple_items",
+            description_override=descriptions["add_multiple_items"],
+            use_docstring_info=False,
+            strict_mode=strict_mode,
+        )(_add_multiple_items),
+        function_tool(
+            name_override="add_or_update_cart",
+            description_override=descriptions["add_or_update_cart"],
+            use_docstring_info=False,
+            strict_mode=strict_mode,
+        )(_add_or_update_cart),
+        function_tool(
+            name_override="place_order",
+            description_override=descriptions["place_order"],
+            use_docstring_info=False,
+            strict_mode=strict_mode,
+            needs_approval=True,
+        )(_place_order),
+    ]
+

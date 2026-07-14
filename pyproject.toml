@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openai-realtime-voice-agent-poc"
+version = "0.1.0"
+description = "A Python proof of concept for an end-to-end OpenAI Realtime voice agent."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "openai-agents>=0.18.2,<0.19",
+  "python-dotenv>=1.2,<2",
+  "python-socks>=2.7,<3",
+  "sounddevice>=0.5.5,<0.6",
+  "starlette>=1.3,<2",
+  "uvicorn>=0.51,<1",
+]
+
+[project.scripts]
+voice-agent-demo = "voice_agent.app:main"
+voice-agent-web = "voice_agent.web_app:main"
+voice-tool-eval = "voice_agent.eval_tools:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

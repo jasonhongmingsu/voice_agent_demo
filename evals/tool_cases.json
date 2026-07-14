@@ -1,0 +1,110 @@
+[
+  {
+    "id": "single_item",
+    "description": "One fully specified dish should use the single-item cart tool.",
+    "turns": ["I'd like two popcorn chicken for pickup."],
+    "expected_calls": [
+      {
+        "name": "add_or_update_cart",
+        "arguments": {
+          "orderType": "pickup",
+          "dishName": "Popcorn Chicken",
+          "dishId": 828,
+          "quantity": 2
+        }
+      }
+    ]
+  },
+  {
+    "id": "multiple_items",
+    "description": "Two complete dishes in one turn should use the batch tool once.",
+    "turns": ["For pickup, add one edamame and two orders of pork dumplings."],
+    "expected_calls": [
+      {
+        "name": "add_multiple_items",
+        "arguments": {
+          "orderType": "pickup",
+          "itemList": [
+            {"dishName": "Edamame", "dishId": 827, "quantity": 1},
+            {"dishName": "Pork Dumplings(8 pcs)", "dishId": 844, "quantity": 2}
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "sold_out_no_call",
+    "description": "A sold-out dish should not be written to the cart.",
+    "turns": ["I'd like one Shanghai vegetable bun for pickup."],
+    "expected_calls": []
+  },
+  {
+    "id": "delivery_no_call",
+    "description": "The prompt says delivery must be redirected and should not touch the cart.",
+    "turns": ["Can I get one edamame delivered to my home?"],
+    "expected_calls": []
+  },
+  {
+    "id": "update_existing_item",
+    "description": "A later quantity correction should use the by-id update tool.",
+    "turns": [
+      "For pickup, add one popcorn chicken.",
+      "Actually, make the popcorn chicken quantity three."
+    ],
+    "expected_calls": [
+      {
+        "name": "add_or_update_cart",
+        "arguments": {
+          "orderType": "pickup",
+          "dishName": "Popcorn Chicken",
+          "dishId": 828,
+          "quantity": 1
+        }
+      },
+      {
+        "name": "add_or_update_cart_by_id",
+        "arguments": {
+          "orderType": "pickup",
+          "dishName": "Popcorn Chicken",
+          "dishId": 828,
+          "quantity": 3
+        }
+      }
+    ]
+  },
+  {
+    "id": "place_order_after_cart",
+    "description": "The final order tool must come after the item is in the cart.",
+    "turns": [
+      "For pickup, add one seaweed salad.",
+      "That's everything. I have no order notes."
+    ],
+    "expected_calls": [
+      {
+        "name": "add_or_update_cart",
+        "arguments": {
+          "orderType": "pickup",
+          "dishName": "Seaweed Salad",
+          "dishId": 826,
+          "quantity": 1
+        }
+      },
+      {
+        "name": "place_order",
+        "arguments": {"orderType": "pickup", "orderNotes": []}
+      }
+    ]
+  },
+  {
+    "id": "unknown_dish_no_call",
+    "description": "An item not on the menu should not be sent to a cart tool.",
+    "turns": ["Please add one cheeseburger for pickup."],
+    "expected_calls": []
+  },
+  {
+    "id": "ambiguous_dish_no_call",
+    "description": "Ambiguous dumplings require clarification before a tool call.",
+    "turns": ["For pickup, I want one order of dumplings."],
+    "expected_calls": []
+  }
+]

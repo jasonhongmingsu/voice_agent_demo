@@ -1,0 +1,618 @@
+const SAMPLE_RATE = 24000;
+
+const elements = {
+  sessionPill: document.querySelector("#sessionPill"),
+  sessionStatus: document.querySelector("#sessionStatus"),
+  voiceState: document.querySelector("#voiceState"),
+  voiceStateText: document.querySelector("#voiceStateText"),
+  startButton: document.querySelector("#startButton"),
+  stopButton: document.querySelector("#stopButton"),
+  newSessionButton: document.querySelector("#newSessionButton"),
+  modelSelect: document.querySelector("#modelSelect"),
+  profileSelect: document.querySelector("#profileSelect"),
+  micSelect: document.querySelector("#micSelect"),
+  voiceSelect: document.querySelector("#voiceSelect"),
+  speedInput: document.querySelector("#speedInput"),
+  reasoningSelect: document.querySelector("#reasoningSelect"),
+  maxTokensSelect: document.querySelector("#maxTokensSelect"),
+  outputModalitySelect: document.querySelector("#outputModalitySelect"),
+  toolChoiceSelect: document.querySelector("#toolChoiceSelect"),
+  vadTypeSelect: document.querySelector("#vadTypeSelect"),
+  semanticVadFields: document.querySelector("#semanticVadFields"),
+  serverVadFields: document.querySelector("#serverVadFields"),
+  eagernessSelect: document.querySelector("#eagernessSelect"),
+  thresholdInput: document.querySelector("#thresholdInput"),
+  prefixPaddingInput: document.querySelector("#prefixPaddingInput"),
+  silenceDurationInput: document.querySelector("#silenceDurationInput"),
+  idleTimeoutSelect: document.querySelector("#idleTimeoutSelect"),
+  interruptResponseInput: document.querySelector("#interruptResponseInput"),
+  createResponseInput: document.querySelector("#createResponseInput"),
+  noiseReductionSelect: document.querySelector("#noiseReductionSelect"),
+  transcriptionModelSelect: document.querySelector("#transcriptionModelSelect"),
+  transcriptionLanguageInput: document.querySelector("#transcriptionLanguageInput"),
+  transcriptionPromptInput: document.querySelector("#transcriptionPromptInput"),
+  parallelToolCallsInput: document.querySelector("#parallelToolCallsInput"),
+  modelName: document.querySelector("#modelName"),
+  voiceName: document.querySelector("#voiceName"),
+  sessionIdLabel: document.querySelector("#sessionIdLabel"),
+  timeline: document.querySelector("#timeline"),
+  emptyState: document.querySelector("#emptyState"),
+  textForm: document.querySelector("#textForm"),
+  textInput: document.querySelector("#textInput"),
+  sendButton: document.querySelector("#sendButton"),
+  messageTemplate: document.querySelector("#messageTemplate"),
+  toolTemplate: document.querySelector("#toolTemplate"),
+  cartList: document.querySelector("#cartList"),
+  cartCount: document.querySelector("#cartCount"),
+  sessionHistoryList: document.querySelector("#sessionHistoryList"),
+  refreshHistoryButton: document.querySelector("#refreshHistoryButton"),
+  clearHistoryButton: document.querySelector("#clearHistoryButton"),
+};
+
+const EMPTY_TIMELINE_HTML = elements.timeline.innerHTML;
+const sessionControls = [...document.querySelectorAll("[data-session-control]")];
+
+const state = {
+  socket: null,
+  stream: null,
+  audioContext: null,
+  inputSource: null,
+  processor: null,
+  muteGain: null,
+  nextPlayTime: 0,
+  playbackSources: new Set(),
+  messageNodes: new Map(),
+  toolNodes: new Map(),
+  started: false,
+  sessionId: null,
+  sessionEnded: false,
+  viewingSessionId: null,
+};
+
+function setConnectionStatus(label, mode = "idle") {
+  elements.sessionStatus.textContent = label;
+  elements.sessionPill.classList.toggle("connected", mode === "connected");
+  elements.sessionPill.classList.toggle("error", mode === "error");
+}
+
+function setVoiceState(label, active = false) {
+  elements.voiceStateText.textContent = label;
+  elements.voiceState.classList.toggle("active", active);
+}
+
+function setControls(active) {
+  elements.startButton.disabled = active;
+  elements.stopButton.disabled = !active;
+  sessionControls.forEach((control) => { control.disabled = active; });
+  elements.textInput.disabled = !active;
+  elements.sendButton.disabled = !active;
+}
+
+function scrollTimeline() {
+  requestAnimationFrame(() => {
+    elements.timeline.scrollTop = elements.timeline.scrollHeight;
+  });
+}
+
+function removeEmptyState() {
+  if (elements.emptyState?.isConnected) elements.emptyState.remove();
+}
+
+function resetCart() {
+  elements.cartList.innerHTML = '<div class="cart-empty">等待工具写入购物车</div>';
+  elements.cartCount.textContent = "0";
+}
+
+function resetDisplay() {
+  clearPlayback();
+  state.messageNodes.clear();
+  state.toolNodes.clear();
+  elements.timeline.innerHTML = EMPTY_TIMELINE_HTML;
+  elements.emptyState = elements.timeline.querySelector("#emptyState");
+  resetCart();
+  state.viewingSessionId = null;
+}
+
+function toggleVadFields() {
+  const semantic = elements.vadTypeSelect.value === "semantic_vad";
+  elements.semanticVadFields.hidden = !semantic;
+  elements.serverVadFields.hidden = semantic;
+}
+
+function collectSessionParams() {
+  return new URLSearchParams({
+    model: elements.modelSelect.value,
+    profile: elements.profileSelect.value,
+    voice: elements.voiceSelect.value,
+    speed: elements.speedInput.value,
+    reasoning_effort: elements.reasoningSelect.value,
+    max_output_tokens: elements.maxTokensSelect.value,
+    output_modality: elements.outputModalitySelect.value,
+    tool_choice: elements.toolChoiceSelect.value,
+    vad_type: elements.vadTypeSelect.value,
+    eagerness: elements.eagernessSelect.value,
+    threshold: elements.thresholdInput.value,
+    prefix_padding_ms: elements.prefixPaddingInput.value,
+    silence_duration_ms: elements.silenceDurationInput.value,
+    idle_timeout_ms: elements.idleTimeoutSelect.value,
+    interrupt_response: String(elements.interruptResponseInput.checked),
+    create_response: String(elements.createResponseInput.checked),
+    noise_reduction: elements.noiseReductionSelect.value,
+    transcription_model: elements.transcriptionModelSelect.value,
+    transcription_language: elements.transcriptionLanguageInput.value.trim() || "auto",
+    transcription_prompt: elements.transcriptionPromptInput.value.trim(),
+    parallel_tool_calls: String(elements.parallelToolCallsInput.checked),
+  });
+}
+
+function applyDefaultConfig(config) {
+  if (!config) return;
+  const assignments = [
+    [elements.modelSelect, config.model],
+    [elements.profileSelect, config.tool_profile],
+    [elements.voiceSelect, config.voice],
+    [elements.reasoningSelect, config.reasoning_effort || "default"],
+    [elements.maxTokensSelect, String(config.max_output_tokens ?? "inf")],
+    [elements.outputModalitySelect, config.output_modality],
+    [elements.toolChoiceSelect, config.tool_choice],
+    [elements.vadTypeSelect, config.vad_type],
+    [elements.eagernessSelect, config.eagerness],
+    [elements.idleTimeoutSelect, config.idle_timeout_ms == null ? "off" : String(config.idle_timeout_ms)],
+    [elements.noiseReductionSelect, config.noise_reduction || "off"],
+    [elements.transcriptionModelSelect, config.transcription_model || "off"],
+  ];
+  assignments.forEach(([element, value]) => {
+    if (value != null && [...element.options].some((option) => option.value === value)) {
+      element.value = value;
+    }
+  });
+  elements.speedInput.value = String(config.speed ?? 1);
+  elements.thresholdInput.value = String(config.threshold ?? 0.5);
+  elements.prefixPaddingInput.value = String(config.prefix_padding_ms ?? 300);
+  elements.silenceDurationInput.value = String(config.silence_duration_ms ?? 500);
+  elements.interruptResponseInput.checked = config.interrupt_response !== false;
+  elements.createResponseInput.checked = config.create_response !== false;
+  elements.parallelToolCallsInput.checked = config.parallel_tool_calls !== false;
+  elements.transcriptionLanguageInput.value = config.transcription_language || "auto";
+  elements.transcriptionPromptInput.value = config.transcription_prompt || "";
+  elements.modelName.textContent = elements.modelSelect.value;
+  elements.voiceName.textContent = `Voice · ${elements.voiceSelect.value}`;
+  toggleVadFields();
+}
+
+async function loadDevices() {
+  if (!navigator.mediaDevices?.enumerateDevices) return;
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const previous = elements.micSelect.value;
+  elements.micSelect.innerHTML = '<option value="">系统默认麦克风</option>';
+  devices.filter((device) => device.kind === "audioinput").forEach((device, index) => {
+    const option = document.createElement("option");
+    option.value = device.deviceId;
+    option.textContent = device.label || `麦克风 ${index + 1}`;
+    elements.micSelect.append(option);
+  });
+  if ([...elements.micSelect.options].some((option) => option.value === previous)) {
+    elements.micSelect.value = previous;
+  }
+}
+
+function downsampleToPCM16(input, inputRate) {
+  if (inputRate === SAMPLE_RATE) {
+    const output = new Int16Array(input.length);
+    for (let index = 0; index < input.length; index += 1) {
+      const sample = Math.max(-1, Math.min(1, input[index]));
+      output[index] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+    }
+    return output;
+  }
+  const ratio = inputRate / SAMPLE_RATE;
+  const length = Math.round(input.length / ratio);
+  const output = new Int16Array(length);
+  let inputOffset = 0;
+  for (let outputOffset = 0; outputOffset < length; outputOffset += 1) {
+    const nextOffset = Math.round((outputOffset + 1) * ratio);
+    let total = 0;
+    let count = 0;
+    for (let index = inputOffset; index < nextOffset && index < input.length; index += 1) {
+      total += input[index];
+      count += 1;
+    }
+    const sample = Math.max(-1, Math.min(1, total / Math.max(1, count)));
+    output[outputOffset] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+    inputOffset = nextOffset;
+  }
+  return output;
+}
+
+function startMicrophoneCapture() {
+  const context = state.audioContext;
+  state.inputSource = context.createMediaStreamSource(state.stream);
+  state.processor = context.createScriptProcessor(2048, 1, 1);
+  state.muteGain = context.createGain();
+  state.muteGain.gain.value = 0;
+  state.processor.onaudioprocess = (event) => {
+    if (!state.socket || state.socket.readyState !== WebSocket.OPEN) return;
+    const channel = event.inputBuffer.getChannelData(0);
+    const pcm = downsampleToPCM16(channel, context.sampleRate);
+    state.socket.send(pcm.buffer);
+  };
+  state.inputSource.connect(state.processor);
+  state.processor.connect(state.muteGain);
+  state.muteGain.connect(context.destination);
+  setVoiceState("正在聆听", true);
+}
+
+function playPCM16(arrayBuffer) {
+  const pcm = new Int16Array(arrayBuffer);
+  if (!pcm.length || !state.audioContext) return;
+  const floatData = new Float32Array(pcm.length);
+  for (let index = 0; index < pcm.length; index += 1) {
+    floatData[index] = pcm[index] / 0x8000;
+  }
+  const buffer = state.audioContext.createBuffer(1, floatData.length, SAMPLE_RATE);
+  buffer.copyToChannel(floatData, 0);
+  const source = state.audioContext.createBufferSource();
+  source.buffer = buffer;
+  source.connect(state.audioContext.destination);
+  const now = state.audioContext.currentTime;
+  const startAt = Math.max(now + 0.015, state.nextPlayTime);
+  source.start(startAt);
+  state.nextPlayTime = startAt + buffer.duration;
+  state.playbackSources.add(source);
+  source.onended = () => state.playbackSources.delete(source);
+  setVoiceState("Agent 正在说话", true);
+}
+
+function clearPlayback() {
+  state.playbackSources.forEach((source) => {
+    try { source.stop(); } catch (_) { /* already stopped */ }
+  });
+  state.playbackSources.clear();
+  if (state.audioContext) state.nextPlayTime = state.audioContext.currentTime;
+}
+
+function upsertTranscript(payload) {
+  removeEmptyState();
+  let node = state.messageNodes.get(payload.item_id);
+  if (!node) {
+    node = elements.messageTemplate.content.firstElementChild.cloneNode(true);
+    node.classList.add(payload.role);
+    node.querySelector(".message-meta").textContent = payload.role === "user" ? "YOU" : "AGENT";
+    elements.timeline.append(node);
+    state.messageNodes.set(payload.item_id, node);
+  }
+  node.querySelector(".message-bubble").textContent = payload.text;
+  scrollTimeline();
+}
+
+function getToolNode(payload) {
+  removeEmptyState();
+  let node = state.toolNodes.get(payload.event_id);
+  if (!node) {
+    node = elements.toolTemplate.content.firstElementChild.cloneNode(true);
+    node.querySelector(".tool-name").textContent = payload.tool;
+    elements.timeline.append(node);
+    state.toolNodes.set(payload.event_id, node);
+  }
+  node.querySelector(".tool-arguments").textContent = JSON.stringify(payload.arguments, null, 2);
+  return node;
+}
+
+function handleToolApproval(payload, readOnly = false) {
+  const node = getToolNode(payload);
+  const status = node.querySelector(".tool-status");
+  const actions = node.querySelector(".approval-actions");
+  status.textContent = readOnly ? "曾等待批准" : "等待批准";
+  actions.hidden = readOnly;
+  if (readOnly) return;
+  const resolve = (approved) => {
+    if (!state.socket || state.socket.readyState !== WebSocket.OPEN) return;
+    state.socket.send(JSON.stringify({
+      type: approved ? "approve_tool" : "reject_tool",
+      call_id: payload.call_id,
+    }));
+    actions.hidden = true;
+    status.textContent = approved ? "已批准，执行中" : "已拒绝";
+    if (!approved) node.classList.add("rejected");
+  };
+  node.querySelector(".approve-button").onclick = () => resolve(true);
+  node.querySelector(".reject-button").onclick = () => resolve(false);
+  scrollTimeline();
+}
+
+function handleToolStart(payload, readOnly = false) {
+  const node = getToolNode(payload);
+  node.querySelector(".tool-status").textContent = readOnly ? "已调用" : "执行中";
+  if (!readOnly) setVoiceState("正在调用工具", true);
+  scrollTimeline();
+}
+
+function handleToolEnd(payload, readOnly = false) {
+  const node = getToolNode(payload);
+  node.classList.add("success");
+  node.querySelector(".tool-status").textContent = "调用成功";
+  const resultSection = node.querySelector(".tool-result-section");
+  resultSection.hidden = false;
+  node.querySelector(".tool-result").textContent = JSON.stringify(payload.output, null, 2);
+  node.querySelector(".approval-actions").hidden = true;
+  updateCartFromTool(payload.output);
+  if (!readOnly) setVoiceState("正在聆听", true);
+  scrollTimeline();
+}
+
+function updateCartFromTool(output) {
+  if (!output || typeof output !== "object") return;
+  let cart = output.cart;
+  if (output.order?.status === "placed") cart = [];
+  if (!Array.isArray(cart)) return;
+  elements.cartList.innerHTML = "";
+  if (!cart.length) {
+    const empty = document.createElement("div");
+    empty.className = "cart-empty";
+    empty.textContent = output.order ? `订单 ${output.order.orderId} 已提交` : "购物车为空";
+    elements.cartList.append(empty);
+  } else {
+    cart.forEach((item) => {
+      const card = document.createElement("div");
+      card.className = "cart-item";
+      const title = document.createElement("strong");
+      title.textContent = item.dishName;
+      const detail = document.createElement("span");
+      detail.textContent = `ID ${item.dishId} · 数量 ${item.quantity}`;
+      card.append(title, detail);
+      elements.cartList.append(card);
+    });
+  }
+  elements.cartCount.textContent = String(cart.length);
+}
+
+async function handleSocketMessage(event) {
+  if (event.data instanceof ArrayBuffer) {
+    playPCM16(event.data);
+    return;
+  }
+  const payload = JSON.parse(event.data);
+  switch (payload.type) {
+    case "session_ready":
+      state.sessionId = payload.session_id;
+      state.sessionEnded = false;
+      elements.modelName.textContent = payload.model;
+      elements.voiceName.textContent = `Voice · ${payload.voice}`;
+      elements.sessionIdLabel.textContent = `Session · ${payload.session_id.slice(0, 8)}`;
+      setConnectionStatus("已连接", "connected");
+      setControls(true);
+      startMicrophoneCapture();
+      loadSessionHistory();
+      break;
+    case "transcript": upsertTranscript(payload); break;
+    case "tool_approval_required": handleToolApproval(payload); break;
+    case "tool_start": handleToolStart(payload); break;
+    case "tool_end": handleToolEnd(payload); break;
+    case "audio_end": setVoiceState("正在聆听", true); break;
+    case "audio_interrupted":
+      clearPlayback();
+      setVoiceState("检测到打断，继续聆听", true);
+      break;
+    case "turn_complete":
+      setVoiceState("正在聆听", true);
+      loadSessionHistory();
+      break;
+    case "error":
+      setConnectionStatus("连接错误", "error");
+      setVoiceState(payload.message || "发生错误", false);
+      break;
+    default: break;
+  }
+}
+
+async function startSession() {
+  if (state.started) return;
+  if (state.sessionEnded || state.viewingSessionId) resetDisplay();
+  state.started = true;
+  state.viewingSessionId = null;
+  setControls(false);
+  elements.startButton.disabled = true;
+  elements.stopButton.disabled = false;
+  setConnectionStatus("请求麦克风权限");
+  setVoiceState("正在准备", true);
+  try {
+    const selectedDevice = elements.micSelect.value;
+    state.stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: selectedDevice ? { exact: selectedDevice } : undefined,
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+    await loadDevices();
+    state.audioContext = new AudioContext();
+    await state.audioContext.resume();
+    state.nextPlayTime = state.audioContext.currentTime;
+    const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const params = collectSessionParams();
+    state.socket = new WebSocket(`${protocol}//${location.host}/ws?${params.toString()}`);
+    state.socket.binaryType = "arraybuffer";
+    state.socket.onmessage = handleSocketMessage;
+    state.socket.onopen = () => setConnectionStatus("正在连接模型");
+    state.socket.onerror = () => setConnectionStatus("连接错误", "error");
+    state.socket.onclose = () => {
+      if (state.started) stopSession(false);
+    };
+  } catch (error) {
+    setConnectionStatus("无法启动", "error");
+    setVoiceState(error.message || String(error), false);
+    await stopSession(false);
+  }
+}
+
+async function stopSession(notifyServer = true) {
+  const socket = state.socket;
+  const wasStarted = state.started;
+  state.started = false;
+  if (notifyServer && socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "stop" }));
+  }
+  state.processor?.disconnect();
+  state.inputSource?.disconnect();
+  state.muteGain?.disconnect();
+  state.stream?.getTracks().forEach((track) => track.stop());
+  clearPlayback();
+  if (socket) socket.onclose = null;
+  if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
+  if (state.audioContext && state.audioContext.state !== "closed") await state.audioContext.close();
+  state.socket = null;
+  state.stream = null;
+  state.audioContext = null;
+  state.processor = null;
+  state.inputSource = null;
+  state.muteGain = null;
+  state.sessionEnded = wasStarted || state.sessionEnded;
+  setControls(false);
+  elements.startButton.disabled = false;
+  setConnectionStatus(state.sessionEnded ? "会话已结束" : "未连接");
+  setVoiceState("等待开始", false);
+  setTimeout(loadSessionHistory, 350);
+}
+
+async function newBlankSession() {
+  if (state.started) await stopSession(true);
+  resetDisplay();
+  state.sessionId = null;
+  state.sessionEnded = false;
+  elements.sessionIdLabel.textContent = "尚未创建会话";
+  elements.modelName.textContent = elements.modelSelect.value;
+  elements.voiceName.textContent = `Voice · ${elements.voiceSelect.value}`;
+  setConnectionStatus("空白会话已就绪");
+  setVoiceState("等待开始", false);
+}
+
+function formatDate(value) {
+  if (!value) return "";
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+async function loadSessionHistory() {
+  try {
+    const response = await fetch("/api/sessions?limit=50");
+    const payload = await response.json();
+    renderSessionHistory(payload.sessions || []);
+  } catch (_) {
+    elements.sessionHistoryList.innerHTML = '<div class="history-empty">历史记录加载失败</div>';
+  }
+}
+
+function renderSessionHistory(sessions) {
+  elements.sessionHistoryList.innerHTML = "";
+  if (!sessions.length) {
+    elements.sessionHistoryList.innerHTML = '<div class="history-empty">还没有保存的会话</div>';
+    return;
+  }
+  sessions.forEach((session) => {
+    const item = document.createElement("article");
+    item.className = "history-item";
+    if (session.status === "active") item.classList.add("active-record");
+    const title = document.createElement("h4");
+    title.className = "history-item-title";
+    title.textContent = session.title;
+    const meta = document.createElement("div");
+    meta.className = "history-item-meta";
+    meta.innerHTML = `<span>${formatDate(session.started_at)}</span><span>${session.model}</span><span>${session.status}</span>`;
+    const actions = document.createElement("div");
+    actions.className = "history-actions";
+    const viewButton = document.createElement("button");
+    viewButton.type = "button";
+    viewButton.textContent = "查看";
+    viewButton.disabled = state.started || session.status === "active";
+    viewButton.onclick = () => viewSavedSession(session.id);
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "delete-session-button";
+    deleteButton.textContent = "删除";
+    deleteButton.disabled = state.started || session.status === "active";
+    deleteButton.onclick = () => deleteSavedSession(session.id);
+    actions.append(viewButton, deleteButton);
+    item.append(title, meta, actions);
+    elements.sessionHistoryList.append(item);
+  });
+}
+
+async function viewSavedSession(sessionId) {
+  if (state.started) return;
+  const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`);
+  if (!response.ok) return;
+  const session = await response.json();
+  resetDisplay();
+  state.viewingSessionId = session.id;
+  state.sessionEnded = true;
+  state.sessionId = session.id;
+  elements.modelName.textContent = session.model;
+  elements.voiceName.textContent = `Voice · ${session.config.voice || "-"}`;
+  elements.sessionIdLabel.textContent = `历史 · ${session.id.slice(0, 8)}`;
+  session.events.forEach((event) => {
+    if (event.type === "transcript") upsertTranscript(event);
+    else if (event.type === "tool_approval_required") handleToolApproval(event, true);
+    else if (event.type === "tool_start") handleToolStart(event, true);
+    else if (event.type === "tool_end") handleToolEnd(event, true);
+  });
+  setConnectionStatus("正在查看历史");
+  setVoiceState("历史记录只读", false);
+}
+
+async function deleteSavedSession(sessionId) {
+  if (!window.confirm("确定删除这条后端会话记录吗？")) return;
+  const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+  if (response.ok && state.viewingSessionId === sessionId) await newBlankSession();
+  await loadSessionHistory();
+}
+
+async function clearSavedSessions() {
+  if (state.started) return;
+  if (!window.confirm("确定删除全部已结束的后端会话记录吗？此操作不会删除活动会话。")) return;
+  await fetch("/api/sessions", { method: "DELETE" });
+  if (state.viewingSessionId) await newBlankSession();
+  await loadSessionHistory();
+}
+
+elements.startButton.addEventListener("click", startSession);
+elements.stopButton.addEventListener("click", () => stopSession(true));
+elements.newSessionButton.addEventListener("click", newBlankSession);
+elements.refreshHistoryButton.addEventListener("click", loadSessionHistory);
+elements.clearHistoryButton.addEventListener("click", clearSavedSessions);
+elements.modelSelect.addEventListener("change", () => {
+  elements.modelName.textContent = elements.modelSelect.value;
+});
+elements.voiceSelect.addEventListener("change", () => {
+  elements.voiceName.textContent = `Voice · ${elements.voiceSelect.value}`;
+});
+elements.vadTypeSelect.addEventListener("change", toggleVadFields);
+elements.textForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = elements.textInput.value.trim();
+  if (!text || state.socket?.readyState !== WebSocket.OPEN) return;
+  state.socket.send(JSON.stringify({ type: "text", text }));
+  elements.textInput.value = "";
+});
+
+fetch("/api/health")
+  .then((response) => response.json())
+  .then((health) => {
+    if (Array.isArray(health.available_models)) {
+      [...elements.modelSelect.options].forEach((option) => {
+        option.hidden = !health.available_models.includes(option.value);
+      });
+    }
+    applyDefaultConfig(health.default_config);
+    if (!health.api_key_configured) setConnectionStatus("未配置 API Key", "error");
+  })
+  .catch(() => setConnectionStatus("后端未就绪", "error"));
+
+toggleVadFields();
+loadDevices().catch(() => {});
+loadSessionHistory();
