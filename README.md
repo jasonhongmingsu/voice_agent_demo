@@ -10,6 +10,8 @@
 - 本地浏览器测试台：连续多轮语音对话、实时文字记录和工具调用卡片
 - 前端可配置模型、Voice、语速、推理强度、VAD、降噪、转写与工具策略
 - SQLite 后端保存会话配置、转写和工具事件；不保存原始音频
+- 实时显示并持久化每轮与整段通话的官方 Token 用量、价格快照和预估成本
+- 自动汇总点餐时长、轮次、工具成功/失败、打断、下单完成与响应延迟，并支持人工评分
 - Semantic VAD 自动判断说完，并支持 barge-in 打断
 - 与公司截图一致的四个点餐工具：单菜加入、按 ID 更新、批量加入、最终下单
 - 最终下单前的终端人工审批；可用 `--auto-approve` 做纯 Mock 测试
@@ -32,13 +34,31 @@ conda activate openai-realtime-agent
 conda env create -f environment.yml
 ```
 
-## 2. 配置 API Key 与提示词
+## 2. 配置 API Key、登录账号与提示词
 
 ```bash
 cp .env.example .env
 ```
 
 在本机 `.env` 中填写 `OPENAI_API_KEY`。不要把真实 Key 提交到 Git，也不建议通过聊天发送。项目已在 `.gitignore` 中忽略 `.env`。
+
+浏览器测试台采用后端登录保护。账号、密码和 Cookie 签名密钥也只放在 `.env`、本地 `.env.auth` 或云平台的 Secret/Environment Variables 中。当前本地项目使用 `.env.auth`，该文件已被 `.gitignore` 排除：
+
+```dotenv
+WEB_USERNAME=你的测试账号
+WEB_PASSWORD=至少12位的强密码
+WEB_SESSION_SECRET=使用下方命令生成的随机值
+WEB_SESSION_TTL_SECONDS=43200
+WEB_COOKIE_SECURE=auto
+```
+
+生成签名密钥：
+
+```bash
+openssl rand -hex 32
+```
+
+没有配置上述三项，服务会安全地拒绝访问，不会退回到无密码模式。登录成功后，后端签发带有效期和签名的 HttpOnly Cookie；修改账号、密码或签名密钥会让旧 Cookie 立即失效。连续登录失败五次会暂时限制该来源五分钟。
 
 公司提示词到位后，可以直接替换 `prompts/company_agent.txt`，也可以在 `.env` 中修改 `AGENT_PROMPT_FILE` 指向另一个文件。
 
@@ -60,9 +80,13 @@ voice-agent-web
 
 然后打开 [http://127.0.0.1:8787](http://127.0.0.1:8787)，允许浏览器访问麦克风，在页面中选择输入设备并点击“开始语音对话”。浏览器版不读取 `INPUT_AUDIO_DEVICE` 和 `OUTPUT_AUDIO_DEVICE`：输入设备在页面中选择，输出使用 macOS 当前默认扬声器或耳机。
 
+部署到公网时必须使用 HTTPS（浏览器麦克风和安全 WebSocket 都依赖安全上下文），并在云平台把 `WEB_COOKIE_SECURE` 设为 `true`。`/healthz` 是唯一无需登录的最小健康检查；主页、配置接口、聊天历史和语音 WebSocket 都要求有效登录 Cookie。当前是单账号内部测试保护，不等同于多用户权限系统；如果未来开放给客户，应升级为独立用户、密码哈希、权限控制、审计与托管身份服务。
+
 页面可以在每次新会话开始前选择 `gpt-realtime-2.1` 或更快、低成本的 `gpt-realtime-2.1-mini`。注意正式模型名以 `-mini` 结尾，不是 `-min`。
 
 展开“高级 Realtime 参数”可以配置 Voice、语速、推理强度、单轮输出上限、输出模式、工具策略、Semantic/Server VAD、打断、降噪、转写和并行工具调用。参数在新会话建立时生效，会话进行期间会锁定。
+
+“转写提示词”只给输入音频转写模型提供菜名、品牌或专有词线索，不控制 Agent 的角色和工具行为。真正的公司 Agent 主提示词来自 `.env` 中 `AGENT_PROMPT_FILE` 指向的文件，当前默认是 `prompts/company_agent.txt`。页面中的“Agent 主提示词”可以读取、编辑并保存这个文件：没有活动会话时从下一条新会话生效；活动会话中保存后会通过 `session.update` 从下一轮回复开始生效，不会清空已有对话和购物车。
 
 一个浏览器会话会持续保留上下文和 Mock 购物车，因此可以连续追问或修改数量。页面会显示：
 
@@ -70,8 +94,11 @@ voice-agent-web
 - 每次工具调用的工具名、JSON 参数、执行状态和 Mock 返回结果
 - 当前 Mock 购物车和最终下单结果
 - `place_order` 的人工批准或拒绝按钮
+- 每轮 Realtime 输入/输出 Token 与成本
+- 整段通话总 Token、文字/音频/缓存/转写拆分和总成本
+- 点餐过程指标与历史会话人工复核
 
-后端会话记录写入 `data/conversations.sqlite3`，包括每次会话的参数快照、双方转写、工具参数和 Mock 结果，不包含原始音频。右侧“后端会话记录”可以查看或删除历史。
+后端会话记录写入 `data/conversations.sqlite3`，包括每次会话的参数快照、双方转写、工具参数、Mock 结果、官方 usage、价格快照、成本和人工评价，不包含原始音频。右侧“后端会话记录”可以查看或删除历史。
 
 三个会话操作的语义不同：
 
@@ -152,7 +179,22 @@ voice-tool-eval --profile both
 
 完整 A/B 指标、测试话术和建议门槛见 `docs/experiment_plan.md`。
 
-## 6. Obsidian 技术知识库
+## 6. 部署到美国 Render
+
+仓库根目录包含 `Dockerfile`、`.dockerignore` 和 `render.yaml`。Blueprint 默认部署到美国 Oregon，使用 Starter Web Service 和 1GB 持久磁盘，健康检查路径为 `/healthz`。
+
+创建 Blueprint 时，Render 会要求填写以下 Secret，值不会写入 Git：
+
+- `OPENAI_API_KEY`：OpenAI API Key
+- `WEB_USERNAME`：公网测试账号
+- `WEB_PASSWORD`：至少 12 位的强密码
+- `AGENT_PROMPT_TEXT`：完整 Agent 主提示词；首次启动时写入持久磁盘
+
+`WEB_SESSION_SECRET` 由 Render 自动生成。SQLite、日志和网页保存后的 Agent 提示词位于 `/var/data` 持久盘。公网环境强制使用安全 Cookie，Render 自动提供 HTTPS，前端会自动使用对应的 `wss://` WebSocket 地址。
+
+该 Blueprint 会创建付费资源。按 2026-07-14 的 Render 官方价格，Starter Web Service 为 `$7/月`，1GB SSD 为 `$0.25/月`，不包含超额带宽和 OpenAI API 调用费。若临时改成 Free 实例，服务闲置 15 分钟会休眠，并且重启、休眠或部署后 SQLite 数据会丢失。
+
+## 7. Obsidian 技术知识库
 
 用 Obsidian 直接打开 `knowledge-base/` 目录即可。入口是 `knowledge-base/00-索引/MOC - Voice Agent.md`，里面包含：
 

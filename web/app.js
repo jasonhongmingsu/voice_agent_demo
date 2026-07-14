@@ -32,6 +32,11 @@ const elements = {
   transcriptionLanguageInput: document.querySelector("#transcriptionLanguageInput"),
   transcriptionPromptInput: document.querySelector("#transcriptionPromptInput"),
   parallelToolCallsInput: document.querySelector("#parallelToolCallsInput"),
+  agentPromptInput: document.querySelector("#agentPromptInput"),
+  agentPromptPath: document.querySelector("#agentPromptPath"),
+  agentPromptCharacters: document.querySelector("#agentPromptCharacters"),
+  saveAgentPromptButton: document.querySelector("#saveAgentPromptButton"),
+  agentPromptStatus: document.querySelector("#agentPromptStatus"),
   modelName: document.querySelector("#modelName"),
   voiceName: document.querySelector("#voiceName"),
   sessionIdLabel: document.querySelector("#sessionIdLabel"),
@@ -42,8 +47,36 @@ const elements = {
   sendButton: document.querySelector("#sendButton"),
   messageTemplate: document.querySelector("#messageTemplate"),
   toolTemplate: document.querySelector("#toolTemplate"),
+  usageTemplate: document.querySelector("#usageTemplate"),
   cartList: document.querySelector("#cartList"),
   cartCount: document.querySelector("#cartCount"),
+  usageSource: document.querySelector("#usageSource"),
+  usageTotalCost: document.querySelector("#usageTotalCost"),
+  usageTotalTokens: document.querySelector("#usageTotalTokens"),
+  usageInputTokens: document.querySelector("#usageInputTokens"),
+  usageOutputTokens: document.querySelector("#usageOutputTokens"),
+  usageCachedTokens: document.querySelector("#usageCachedTokens"),
+  usageRealtimeTokens: document.querySelector("#usageRealtimeTokens"),
+  usageTranscriptionTokens: document.querySelector("#usageTranscriptionTokens"),
+  usageInputAudioTokens: document.querySelector("#usageInputAudioTokens"),
+  usageOutputAudioTokens: document.querySelector("#usageOutputAudioTokens"),
+  usageInputCost: document.querySelector("#usageInputCost"),
+  usageOutputCost: document.querySelector("#usageOutputCost"),
+  usageTranscriptionCost: document.querySelector("#usageTranscriptionCost"),
+  usagePriceDate: document.querySelector("#usagePriceDate"),
+  metricOrderState: document.querySelector("#metricOrderState"),
+  metricDuration: document.querySelector("#metricDuration"),
+  metricUserTurns: document.querySelector("#metricUserTurns"),
+  metricToolCalls: document.querySelector("#metricToolCalls"),
+  metricToolFailures: document.querySelector("#metricToolFailures"),
+  metricInterruptions: document.querySelector("#metricInterruptions"),
+  metricLatency: document.querySelector("#metricLatency"),
+  evaluationSection: document.querySelector("#evaluationSection"),
+  evaluationCorrectness: document.querySelector("#evaluationCorrectness"),
+  evaluationRating: document.querySelector("#evaluationRating"),
+  evaluationNotes: document.querySelector("#evaluationNotes"),
+  saveEvaluationButton: document.querySelector("#saveEvaluationButton"),
+  evaluationStatus: document.querySelector("#evaluationStatus"),
   sessionHistoryList: document.querySelector("#sessionHistoryList"),
   refreshHistoryButton: document.querySelector("#refreshHistoryButton"),
   clearHistoryButton: document.querySelector("#clearHistoryButton"),
@@ -63,10 +96,12 @@ const state = {
   playbackSources: new Set(),
   messageNodes: new Map(),
   toolNodes: new Map(),
+  usageNodes: new Map(),
   started: false,
   sessionId: null,
   sessionEnded: false,
   viewingSessionId: null,
+  promptSha256: null,
 };
 
 function setConnectionStatus(label, mode = "idle") {
@@ -107,10 +142,128 @@ function resetDisplay() {
   clearPlayback();
   state.messageNodes.clear();
   state.toolNodes.clear();
+  state.usageNodes.clear();
   elements.timeline.innerHTML = EMPTY_TIMELINE_HTML;
   elements.emptyState = elements.timeline.querySelector("#emptyState");
   resetCart();
+  renderUsageSummary(null);
+  renderSessionMetrics(null);
+  elements.evaluationSection.hidden = true;
+  elements.evaluationStatus.textContent = "";
   state.viewingSessionId = null;
+}
+
+function formatInteger(value) {
+  return new Intl.NumberFormat("zh-CN").format(Number(value || 0));
+}
+
+function formatUsd(value) {
+  const amount = Number(value || 0);
+  return `$${amount.toFixed(amount >= 1 ? 4 : 6)}`;
+}
+
+function formatDuration(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds || 0)));
+  if (total < 60) return `${total} 秒`;
+  const minutes = Math.floor(total / 60);
+  const remainder = total % 60;
+  return `${minutes} 分 ${remainder} 秒`;
+}
+
+function renderUsageSummary(summary) {
+  const usage = summary || {};
+  const costs = usage.cost_usd || {};
+  const inputDetails = usage.realtime_input_details || {};
+  const outputDetails = usage.realtime_output_details || {};
+  elements.usageTotalCost.textContent = formatUsd(costs.total);
+  elements.usageTotalTokens.textContent = formatInteger(usage.total_tokens);
+  elements.usageInputTokens.textContent = formatInteger(usage.input_tokens);
+  elements.usageOutputTokens.textContent = formatInteger(usage.output_tokens);
+  elements.usageCachedTokens.textContent = formatInteger(usage.cached_tokens);
+  elements.usageRealtimeTokens.textContent = formatInteger(usage.realtime_total_tokens);
+  elements.usageTranscriptionTokens.textContent = formatInteger(usage.transcription_total_tokens);
+  elements.usageInputAudioTokens.textContent = formatInteger(inputDetails.audio);
+  elements.usageOutputAudioTokens.textContent = formatInteger(outputDetails.audio);
+  elements.usageInputCost.textContent = formatUsd(costs.realtime_input);
+  elements.usageOutputCost.textContent = formatUsd(costs.realtime_output);
+  elements.usageTranscriptionCost.textContent = formatUsd(costs.transcription);
+  const priceDates = usage.price_snapshot_dates || [];
+  elements.usagePriceDate.textContent = `价格快照：${priceDates.join("、") || "—"}；缓存 Token 已包含在输入 Token 中。`;
+  elements.usageSource.classList.toggle("reported", Boolean(usage.has_usage));
+  if (!usage.has_usage) elements.usageSource.textContent = "等待数据";
+  else if (costs.is_estimate) elements.usageSource.textContent = "Token 精确 · 成本估算";
+  else elements.usageSource.textContent = "OpenAI 官方 usage";
+}
+
+function renderSessionMetrics(metrics) {
+  const values = metrics || {};
+  elements.metricDuration.textContent = formatDuration(values.duration_seconds);
+  elements.metricUserTurns.textContent = formatInteger(values.user_turn_count);
+  elements.metricToolCalls.textContent = formatInteger(values.tool_call_count);
+  elements.metricToolFailures.textContent = formatInteger(values.tool_failure_count);
+  elements.metricInterruptions.textContent = formatInteger(values.interruption_count);
+  elements.metricLatency.textContent = values.average_response_latency_ms == null
+    ? "—"
+    : `${formatInteger(Math.round(values.average_response_latency_ms))} ms`;
+  elements.metricOrderState.textContent = values.order_completed ? "已完成下单" : "未下单";
+  elements.metricOrderState.classList.toggle("complete", Boolean(values.order_completed));
+}
+
+function updatePromptCharacterCount() {
+  elements.agentPromptCharacters.textContent = `${formatInteger(elements.agentPromptInput.value.length)} 字符`;
+}
+
+function setPromptStatus(message, error = false) {
+  elements.agentPromptStatus.textContent = message;
+  elements.agentPromptStatus.classList.toggle("error", error);
+}
+
+async function loadAgentPrompt() {
+  try {
+    const response = await fetch("/api/prompt");
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "提示词加载失败");
+    elements.agentPromptInput.value = payload.prompt || "";
+    elements.agentPromptPath.textContent = `提示词文件：${payload.path || "—"}`;
+    state.promptSha256 = payload.sha256 || null;
+    updatePromptCharacterCount();
+    setPromptStatus("已加载当前公司 Agent 提示词");
+  } catch (error) {
+    setPromptStatus(error.message || "提示词加载失败", true);
+  }
+}
+
+async function saveAgentPrompt() {
+  const prompt = elements.agentPromptInput.value.trim();
+  if (!prompt) {
+    setPromptStatus("提示词不能为空", true);
+    return;
+  }
+  elements.saveAgentPromptButton.disabled = true;
+  setPromptStatus("正在保存…");
+  try {
+    const response = await fetch("/api/prompt", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "保存失败");
+    state.promptSha256 = payload.sha256 || null;
+    elements.agentPromptInput.value = payload.prompt;
+    elements.agentPromptPath.textContent = `提示词文件：${payload.path}`;
+    updatePromptCharacterCount();
+    if (state.socket?.readyState === WebSocket.OPEN) {
+      state.socket.send(JSON.stringify({ type: "apply_agent_prompt", prompt: payload.prompt }));
+      setPromptStatus("已保存，正在应用到当前会话…");
+    } else {
+      setPromptStatus("保存成功；下一次新会话将使用新提示词");
+    }
+  } catch (error) {
+    setPromptStatus(error.message || "保存失败", true);
+  } finally {
+    elements.saveAgentPromptButton.disabled = false;
+  }
 }
 
 function toggleVadFields() {
@@ -329,14 +482,35 @@ function handleToolStart(payload, readOnly = false) {
 
 function handleToolEnd(payload, readOnly = false) {
   const node = getToolNode(payload);
-  node.classList.add("success");
-  node.querySelector(".tool-status").textContent = "调用成功";
+  const succeeded = payload.output?.ok !== false;
+  node.classList.add(succeeded ? "success" : "rejected");
+  node.querySelector(".tool-status").textContent = succeeded ? "调用成功" : "调用失败";
   const resultSection = node.querySelector(".tool-result-section");
   resultSection.hidden = false;
   node.querySelector(".tool-result").textContent = JSON.stringify(payload.output, null, 2);
   node.querySelector(".approval-actions").hidden = true;
   updateCartFromTool(payload.output);
   if (!readOnly) setVoiceState("正在聆听", true);
+  scrollTimeline();
+}
+
+function handleUsage(payload) {
+  if (payload.usage_summary) renderUsageSummary(payload.usage_summary);
+  if (payload.metrics) renderSessionMetrics(payload.metrics);
+  const usage = payload.usage;
+  if (!usage || usage.kind !== "realtime_response") return;
+  removeEmptyState();
+  const nodeId = String(usage.response_id || `usage-${state.usageNodes.size + 1}`);
+  let node = state.usageNodes.get(nodeId);
+  if (!node) {
+    node = elements.usageTemplate.content.firstElementChild.cloneNode(true);
+    elements.timeline.append(node);
+    state.usageNodes.set(nodeId, node);
+  }
+  const tokens = usage.tokens || {};
+  node.querySelector(".turn-usage-tokens").textContent = `${formatInteger(tokens.total)} Token`;
+  node.querySelector(".turn-usage-split").textContent = `${formatInteger(tokens.input)} / ${formatInteger(tokens.output)}`;
+  node.querySelector(".turn-usage-cost").textContent = formatUsd(usage.cost?.total_usd);
   scrollTimeline();
 }
 
@@ -381,6 +555,8 @@ async function handleSocketMessage(event) {
       elements.sessionIdLabel.textContent = `Session · ${payload.session_id.slice(0, 8)}`;
       setConnectionStatus("已连接", "connected");
       setControls(true);
+      renderUsageSummary(payload.usage_summary);
+      renderSessionMetrics(payload.metrics);
       startMicrophoneCapture();
       loadSessionHistory();
       break;
@@ -388,6 +564,18 @@ async function handleSocketMessage(event) {
     case "tool_approval_required": handleToolApproval(payload); break;
     case "tool_start": handleToolStart(payload); break;
     case "tool_end": handleToolEnd(payload); break;
+    case "usage": handleUsage(payload); break;
+    case "session_summary":
+      renderUsageSummary(payload.usage_summary);
+      renderSessionMetrics(payload.metrics);
+      break;
+    case "prompt_updated":
+      state.promptSha256 = payload.sha256 || state.promptSha256;
+      setPromptStatus(payload.message || "已应用到当前会话");
+      break;
+    case "prompt_update_error":
+      setPromptStatus(payload.message || "当前会话提示词更新失败", true);
+      break;
     case "audio_end": setVoiceState("正在聆听", true); break;
     case "audio_interrupted":
       clearPlayback();
@@ -523,7 +711,18 @@ function renderSessionHistory(sessions) {
     title.textContent = session.title;
     const meta = document.createElement("div");
     meta.className = "history-item-meta";
-    meta.innerHTML = `<span>${formatDate(session.started_at)}</span><span>${session.model}</span><span>${session.status}</span>`;
+    const metaValues = [
+      formatDate(session.started_at),
+      session.model,
+      session.status,
+      `${formatInteger(session.usage_summary?.total_tokens)} Token`,
+      formatUsd(session.usage_summary?.cost_usd?.total),
+    ];
+    metaValues.forEach((value) => {
+      const span = document.createElement("span");
+      span.textContent = value;
+      meta.append(span);
+    });
     const actions = document.createElement("div");
     actions.className = "history-actions";
     const viewButton = document.createElement("button");
@@ -560,9 +759,51 @@ async function viewSavedSession(sessionId) {
     else if (event.type === "tool_approval_required") handleToolApproval(event, true);
     else if (event.type === "tool_start") handleToolStart(event, true);
     else if (event.type === "tool_end") handleToolEnd(event, true);
+    else if (event.type === "usage") handleUsage({ usage: event });
   });
+  renderUsageSummary(session.usage_summary);
+  renderSessionMetrics(session.metrics);
+  renderEvaluation(session.evaluation);
   setConnectionStatus("正在查看历史");
   setVoiceState("历史记录只读", false);
+}
+
+function renderEvaluation(evaluation) {
+  const value = evaluation || {};
+  elements.evaluationSection.hidden = false;
+  elements.evaluationCorrectness.value = value.correctness || "unknown";
+  elements.evaluationRating.value = value.overall_rating == null ? "" : String(value.overall_rating);
+  elements.evaluationNotes.value = value.notes || "";
+  elements.evaluationStatus.textContent = "";
+}
+
+async function saveEvaluation() {
+  if (!state.viewingSessionId) return;
+  elements.saveEvaluationButton.disabled = true;
+  elements.evaluationStatus.textContent = "正在保存…";
+  try {
+    const response = await fetch(
+      `/api/sessions/${encodeURIComponent(state.viewingSessionId)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          correctness: elements.evaluationCorrectness.value,
+          overall_rating: elements.evaluationRating.value || null,
+          notes: elements.evaluationNotes.value.trim(),
+        }),
+      },
+    );
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "保存失败");
+    renderEvaluation(payload.evaluation);
+    elements.evaluationStatus.textContent = "已保存";
+    await loadSessionHistory();
+  } catch (error) {
+    elements.evaluationStatus.textContent = error.message || "保存失败";
+  } finally {
+    elements.saveEvaluationButton.disabled = false;
+  }
 }
 
 async function deleteSavedSession(sessionId) {
@@ -585,6 +826,9 @@ elements.stopButton.addEventListener("click", () => stopSession(true));
 elements.newSessionButton.addEventListener("click", newBlankSession);
 elements.refreshHistoryButton.addEventListener("click", loadSessionHistory);
 elements.clearHistoryButton.addEventListener("click", clearSavedSessions);
+elements.saveEvaluationButton.addEventListener("click", saveEvaluation);
+elements.saveAgentPromptButton.addEventListener("click", saveAgentPrompt);
+elements.agentPromptInput.addEventListener("input", updatePromptCharacterCount);
 elements.modelSelect.addEventListener("change", () => {
   elements.modelName.textContent = elements.modelSelect.value;
 });
@@ -616,3 +860,4 @@ fetch("/api/health")
 toggleVadFields();
 loadDevices().catch(() => {});
 loadSessionHistory();
+loadAgentPrompt();

@@ -9,7 +9,9 @@ description = "A Python proof of concept for an end-to-end OpenAI Realtime voice
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-  "openai-agents>=0.18.2,<0.19",
+  # Usage metering reads a private Realtime normalization hook; upgrade only
+  # together with tests/test_usage_metering.py and a live smoke test.
+  "openai-agents==0.18.2",
   "python-dotenv>=1.2,<2",
   "python-socks>=2.7,<3",
   "sounddevice>=0.5.5,<0.6",

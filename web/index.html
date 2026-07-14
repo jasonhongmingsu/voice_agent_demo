@@ -17,9 +17,14 @@
             <h1>Realtime Voice Lab</h1>
           </div>
         </div>
-        <div class="session-pill" id="sessionPill">
-          <span class="status-dot"></span>
-          <span id="sessionStatus">未连接</span>
+        <div class="topbar-actions">
+          <div class="session-pill" id="sessionPill">
+            <span class="status-dot"></span>
+            <span id="sessionStatus">未连接</span>
+          </div>
+          <form action="/auth/logout" method="post">
+            <button class="logout-button" type="submit">退出登录</button>
+          </form>
         </div>
       </header>
 
@@ -192,12 +197,33 @@
                   <span>转写提示词（可选）</span>
                   <textarea id="transcriptionPromptInput" maxlength="500" rows="2" placeholder="可填写菜名或专有词" data-session-control></textarea>
                 </label>
+                <p class="inline-help">只帮助转写模型识别菜名、品牌和专有词，不控制 Agent 行为。</p>
                 <label class="toggle-row">
                   <input id="parallelToolCallsInput" type="checkbox" checked data-session-control />
                   <span>允许并行工具调用</span>
                 </label>
               </div>
               <p class="config-footnote">音频格式固定为浏览器兼容的 PCM16 / 24kHz。</p>
+            </div>
+          </details>
+
+          <details class="agent-prompt-editor">
+            <summary>Agent 主提示词</summary>
+            <div class="agent-prompt-body">
+              <p>这里控制角色、点餐流程和工具调用规则，与上面的“转写提示词”不同。</p>
+              <textarea
+                id="agentPromptInput"
+                rows="16"
+                maxlength="100000"
+                spellcheck="false"
+                placeholder="正在加载公司 Agent 提示词…"
+              ></textarea>
+              <div class="prompt-editor-meta">
+                <span id="agentPromptPath">提示词文件：—</span>
+                <span id="agentPromptCharacters">0 字符</span>
+              </div>
+              <button id="saveAgentPromptButton" type="button">保存并应用提示词</button>
+              <p class="prompt-save-status" id="agentPromptStatus" role="status"></p>
             </div>
           </details>
 
@@ -277,6 +303,91 @@
 
           <div class="divider"></div>
 
+          <section class="usage-section" aria-labelledby="usageHeading">
+            <div class="usage-heading">
+              <div>
+                <p class="section-label">SESSION USAGE</p>
+                <h3 id="usageHeading">本次通话用量</h3>
+              </div>
+              <span class="usage-source" id="usageSource">等待数据</span>
+            </div>
+            <div class="usage-total">
+              <span>预估费用（USD）</span>
+              <strong id="usageTotalCost">$0.000000</strong>
+            </div>
+            <div class="usage-grid">
+              <div><span>总 Token</span><strong id="usageTotalTokens">0</strong></div>
+              <div><span>输入</span><strong id="usageInputTokens">0</strong></div>
+              <div><span>输出</span><strong id="usageOutputTokens">0</strong></div>
+              <div><span>缓存</span><strong id="usageCachedTokens">0</strong></div>
+            </div>
+            <details class="usage-details">
+              <summary>查看音频、文字与转写明细</summary>
+              <dl>
+                <div><dt>Realtime Token</dt><dd id="usageRealtimeTokens">0</dd></div>
+                <div><dt>转写 Token</dt><dd id="usageTranscriptionTokens">0</dd></div>
+                <div><dt>输入音频 Token</dt><dd id="usageInputAudioTokens">0</dd></div>
+                <div><dt>输出音频 Token</dt><dd id="usageOutputAudioTokens">0</dd></div>
+                <div><dt>输入成本</dt><dd id="usageInputCost">$0.000000</dd></div>
+                <div><dt>输出成本</dt><dd id="usageOutputCost">$0.000000</dd></div>
+                <div><dt>转写成本</dt><dd id="usageTranscriptionCost">$0.000000</dd></div>
+              </dl>
+              <p id="usagePriceDate">价格快照：—</p>
+            </details>
+          </section>
+
+          <div class="divider"></div>
+
+          <section class="metrics-section" aria-labelledby="metricsHeading">
+            <div class="usage-heading">
+              <div>
+                <p class="section-label">ORDER METRICS</p>
+                <h3 id="metricsHeading">点餐过程指标</h3>
+              </div>
+              <span class="metric-order-state" id="metricOrderState">未下单</span>
+            </div>
+            <div class="metrics-grid">
+              <div><span>通话时长</span><strong id="metricDuration">0 秒</strong></div>
+              <div><span>用户轮次</span><strong id="metricUserTurns">0</strong></div>
+              <div><span>工具调用</span><strong id="metricToolCalls">0</strong></div>
+              <div><span>工具失败</span><strong id="metricToolFailures">0</strong></div>
+              <div><span>被打断</span><strong id="metricInterruptions">0</strong></div>
+              <div><span>平均响应</span><strong id="metricLatency">—</strong></div>
+            </div>
+          </section>
+
+          <section class="evaluation-section" id="evaluationSection" hidden>
+            <p class="section-label">MANUAL REVIEW</p>
+            <h3>人工复核</h3>
+            <label>
+              <span>工具与订单是否正确</span>
+              <select id="evaluationCorrectness">
+                <option value="unknown">尚未判断</option>
+                <option value="correct">正确</option>
+                <option value="incorrect">错误</option>
+              </select>
+            </label>
+            <label>
+              <span>整体体验</span>
+              <select id="evaluationRating">
+                <option value="">尚未评分</option>
+                <option value="5">5 · 很好</option>
+                <option value="4">4 · 较好</option>
+                <option value="3">3 · 一般</option>
+                <option value="2">2 · 较差</option>
+                <option value="1">1 · 很差</option>
+              </select>
+            </label>
+            <label>
+              <span>备注</span>
+              <textarea id="evaluationNotes" rows="3" maxlength="1000" placeholder="例如：第二道菜漏传 sizeName"></textarea>
+            </label>
+            <button id="saveEvaluationButton" type="button">保存评价</button>
+            <span class="evaluation-status" id="evaluationStatus"></span>
+          </section>
+
+          <div class="divider"></div>
+
           <div class="history-section">
             <div class="history-heading">
               <div>
@@ -332,6 +443,23 @@
         <div class="approval-actions" hidden>
           <button type="button" class="approve-button">批准下单</button>
           <button type="button" class="reject-button">拒绝</button>
+        </div>
+      </article>
+    </template>
+
+    <template id="usageTemplate">
+      <article class="turn-usage-card">
+        <div>
+          <span class="turn-usage-kicker">本轮模型用量</span>
+          <strong class="turn-usage-tokens"></strong>
+        </div>
+        <div>
+          <span>输入 / 输出</span>
+          <strong class="turn-usage-split"></strong>
+        </div>
+        <div>
+          <span>成本</span>
+          <strong class="turn-usage-cost"></strong>
         </div>
       </article>
     </template>

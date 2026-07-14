@@ -1,0 +1,43 @@
+services:
+  - type: web
+    name: voice-agent-demo
+    runtime: docker
+    region: oregon
+    plan: starter
+    branch: main
+    autoDeployTrigger: commit
+    healthCheckPath: /healthz
+    maxShutdownDelaySeconds: 60
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: WEB_USERNAME
+        sync: false
+      - key: WEB_PASSWORD
+        sync: false
+      - key: WEB_SESSION_SECRET
+        generateValue: true
+      - key: WEB_SESSION_TTL_SECONDS
+        value: "43200"
+      - key: WEB_COOKIE_SECURE
+        value: "true"
+      - key: AGENT_PROMPT_TEXT
+        sync: false
+      - key: AGENT_PROMPT_FILE
+        value: /var/data/company_agent.txt
+      - key: CONVERSATION_DB_PATH
+        value: /var/data/conversations.sqlite3
+      - key: REALTIME_LOG_DIR
+        value: /var/data/logs
+      - key: REALTIME_TRACING_DISABLED
+        value: "true"
+      - key: OPENAI_REALTIME_MODEL
+        value: gpt-realtime-2.1
+      - key: OPENAI_REALTIME_VOICE
+        value: ash
+      - key: TOOL_PROFILE
+        value: optimized
+    disk:
+      name: voice-agent-data
+      mountPath: /var/data
+      sizeGB: 1
