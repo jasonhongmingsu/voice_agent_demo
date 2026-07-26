@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from typing import Annotated, Any, Literal
 
 from agents import RunContextWrapper, function_tool
@@ -71,6 +72,71 @@ OPTIMIZED_DESCRIPTIONS = {
         "the cart already contains every requested dish. Pass an empty orderNotes list when the "
         "customer has no notes. Never use this tool to add or update a dish."
     ),
+}
+
+SAMPLE_CART_ITEM = {
+    "orderType": "pickup",
+    "dishName": "Example Dish",
+    "dishId": 1001,
+    "sizeName": None,
+    "quantity": 1,
+    "options": [],
+}
+
+COMMON_FAILURE_EXAMPLE = {
+    "ok": False,
+    "reason": "dishId 不在菜单中",
+    "dishId": 9999,
+}
+
+TOOL_OUTPUT_EXAMPLES = {
+    "add_or_update_cart_by_id": {
+        "success": {
+            "ok": True,
+            "action": "updated",
+            "sourceTool": "add_or_update_cart_by_id",
+            "item": SAMPLE_CART_ITEM,
+            "cart": [SAMPLE_CART_ITEM],
+        },
+        "failure": COMMON_FAILURE_EXAMPLE,
+    },
+    "add_multiple_items": {
+        "success": {
+            "ok": True,
+            "addedItems": [SAMPLE_CART_ITEM],
+            "cart": [SAMPLE_CART_ITEM],
+        },
+        "failure": {
+            "ok": False,
+            "reason": "itemList 不能为空",
+        },
+    },
+    "add_or_update_cart": {
+        "success": {
+            "ok": True,
+            "action": "added",
+            "sourceTool": "add_or_update_cart",
+            "item": SAMPLE_CART_ITEM,
+            "cart": [SAMPLE_CART_ITEM],
+        },
+        "failure": COMMON_FAILURE_EXAMPLE,
+    },
+    "place_order": {
+        "success": {
+            "ok": True,
+            "order": {
+                "orderId": "MOCK-0001",
+                "orderType": "pickup",
+                "orderNotes": [],
+                "items": [SAMPLE_CART_ITEM],
+                "status": "placed",
+            },
+        },
+        "failure": {
+            "ok": False,
+            "reason": "购物车为空，不能下单",
+        },
+    },
 }
 
 
@@ -232,3 +298,55 @@ def build_voice_tools(profile: ToolProfile):
         )(_place_order),
     ]
 
+
+def _schema_type(schema: dict[str, Any]) -> str:
+    if "$ref" in schema:
+        return str(schema["$ref"]).rsplit("/", 1)[-1]
+    if "anyOf" in schema:
+        return " | ".join(_schema_type(item) for item in schema["anyOf"])
+    schema_type = schema.get("type", "unknown")
+    if schema_type == "array":
+        return f"array<{_schema_type(schema.get('items', {}))}>"
+    return str(schema_type)
+
+
+def _parameter_catalog(schema: dict[str, Any]) -> list[dict[str, Any]]:
+    required = set(schema.get("required", []))
+    parameters: list[dict[str, Any]] = []
+    for name, definition in schema.get("properties", {}).items():
+        variants = definition.get("anyOf", [])
+        parameters.append(
+            {
+                "name": name,
+                "type": _schema_type(definition),
+                "required": name in required,
+                "nullable": any(item.get("type") == "null" for item in variants),
+                "description": definition.get("description", ""),
+                "minimum": definition.get("minimum"),
+                "maximum": definition.get("maximum"),
+            }
+        )
+    return parameters
+
+
+def get_tool_catalog(profile: ToolProfile) -> dict[str, Any]:
+    """Return the exact input schemas sent to the model plus Mock output examples."""
+
+    if profile not in {"company", "optimized"}:
+        raise ValueError("工具配置只能是 company 或 optimized")
+
+    catalog = []
+    for tool in build_voice_tools(profile):
+        catalog.append(
+            {
+                "name": tool.name,
+                "description": tool.description,
+                "strict": tool.strict_json_schema,
+                "needs_approval": bool(tool.needs_approval),
+                "parameters": _parameter_catalog(tool.params_json_schema),
+                "input_schema": deepcopy(tool.params_json_schema),
+                "output_format": "JSON string",
+                "output_examples": deepcopy(TOOL_OUTPUT_EXAMPLES[tool.name]),
+            }
+        )
+    return {"profile": profile, "count": len(catalog), "tools": catalog}

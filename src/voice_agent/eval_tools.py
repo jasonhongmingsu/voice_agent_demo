@@ -94,7 +94,13 @@ async def run_case(
 ) -> dict[str, Any]:
     event_log = EventLog(settings.log_dir)
     context = AppContext(
-        backend=RestaurantMockBackend.from_prompt(settings.prompt_path),
+        backend=RestaurantMockBackend.from_files(
+            menu_path=settings.mock_menu_path,
+            prompt_path=settings.prompt_path,
+            fallback_path=PROJECT_ROOT / "data/mock_menu.example.json",
+            menu_seed_text=settings.mock_menu_seed,
+            prompt_seed_text=settings.prompt_seed,
+        ),
         event_log=event_log,
     )
     runner = build_runner(settings, tool_profile=profile, output_modalities=["text"])

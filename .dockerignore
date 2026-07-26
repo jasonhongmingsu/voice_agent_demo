@@ -10,7 +10,8 @@ __pycache__
 *.egg-info
 build
 dist
-data
+data/*
+!data/mock_menu.example.json
 logs
 recordings
 audio_captures

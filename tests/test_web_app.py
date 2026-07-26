@@ -90,12 +90,48 @@ def test_frontend_is_served() -> None:
         response = client.get("/")
 
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
     assert "Realtime Voice Lab" in response.text
     assert "gpt-realtime-2.1-mini" in response.text
     assert "高级 Realtime 参数" in response.text
     assert "Agent 主提示词" in response.text
-    assert "保存并应用提示词" in response.text
+    assert "保存提示词（下次会话生效）" in response.text
+    assert "查看全部工具、入参与出参" in response.text
+    assert "工具定义与数据结构" in response.text
     assert "后端会话记录" in response.text
+
+
+def test_tool_catalog_exposes_runtime_schemas_and_mock_outputs() -> None:
+    with TestClient(app) as client:
+        _login(client)
+        optimized = client.get("/api/tools?profile=optimized")
+        company = client.get("/api/tools?profile=company")
+        invalid = client.get("/api/tools?profile=unknown")
+
+    assert optimized.status_code == 200
+    payload = optimized.json()
+    assert payload["profile"] == "optimized"
+    assert payload["count"] == 4
+
+    tools = {tool["name"]: tool for tool in payload["tools"]}
+    add_tool = tools["add_or_update_cart"]
+    parameters = {parameter["name"]: parameter for parameter in add_tool["parameters"]}
+    assert parameters["dishId"]["type"] == "integer"
+    assert parameters["dishId"]["required"] is True
+    assert parameters["sizeName"]["required"] is True
+    assert parameters["sizeName"]["nullable"] is True
+    assert add_tool["output_examples"]["success"]["ok"] is True
+    assert add_tool["output_examples"]["failure"]["ok"] is False
+    assert tools["place_order"]["needs_approval"] is True
+
+    assert company.status_code == 200
+    company_tools = {tool["name"]: tool for tool in company.json()["tools"]}
+    company_parameters = {
+        parameter["name"]: parameter
+        for parameter in company_tools["add_or_update_cart"]["parameters"]
+    }
+    assert company_parameters["sizeName"]["required"] is False
+    assert invalid.status_code == 400
 
 
 def test_agent_prompt_can_be_loaded_and_saved(
@@ -121,6 +157,45 @@ def test_agent_prompt_can_be_loaded_and_saved(
     assert prompt_path.read_text(encoding="utf-8") == "Updated ordering instructions\n"
 
 
+def test_agent_prompt_has_no_application_character_limit(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    prompt_path = tmp_path / "company_agent.txt"
+    prompt_path.write_text("Original", encoding="utf-8")
+    monkeypatch.setenv("AGENT_PROMPT_FILE", str(prompt_path))
+    large_prompt = "A" * 100_001
+
+    with TestClient(app) as client:
+        _login(client)
+        saved = client.put("/api/prompt", json={"prompt": large_prompt})
+
+    assert saved.status_code == 200
+    assert saved.json()["characters"] == len(large_prompt)
+
+
+def test_agent_prompt_write_error_is_returned_as_json(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    prompt_path = tmp_path / "company_agent.txt"
+    prompt_path.write_text("Original", encoding="utf-8")
+    monkeypatch.setenv("AGENT_PROMPT_FILE", str(prompt_path))
+
+    def fail_save(*args, **kwargs):
+        del args, kwargs
+        raise PermissionError("read-only filesystem")
+
+    monkeypatch.setattr("voice_agent.web_app._save_agent_prompt", fail_save)
+    with TestClient(app) as client:
+        _login(client)
+        saved = client.put("/api/prompt", json={"prompt": "Updated"})
+
+    assert saved.status_code == 500
+    assert "持久磁盘" in saved.json()["error"]
+    assert "read-only filesystem" in saved.json()["error"]
+
+
 def test_cloud_prompt_secret_seeds_missing_prompt_file(
     tmp_path: Path,
     monkeypatch,
@@ -137,14 +212,13 @@ def test_cloud_prompt_secret_seeds_missing_prompt_file(
 
 
 @pytest.mark.asyncio
-async def test_active_session_applies_updated_agent_prompt(
+async def test_active_session_defers_updated_agent_prompt(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
     prompt_path = tmp_path / "company_agent.txt"
     prompt_path.write_text("Original instructions", encoding="utf-8")
     monkeypatch.setenv("AGENT_PROMPT_FILE", str(prompt_path))
-    settings = Settings.load(require_api_key=False)
     store = ConversationStore(tmp_path / "prompt-session.sqlite3")
     store.create_session(
         "active-prompt-session",
@@ -176,12 +250,6 @@ async def test_active_session_applies_updated_agent_prompt(
         async def receive(self):
             return next(self.messages)
 
-    class FakeSession:
-        updated_agent = None
-
-        async def update_agent(self, agent):
-            self.updated_agent = agent
-
     class FakeSender:
         def __init__(self) -> None:
             self.messages = []
@@ -189,23 +257,20 @@ async def test_active_session_applies_updated_agent_prompt(
         async def send_json(self, payload):
             self.messages.append(payload)
 
-    session = FakeSession()
+    session = object()
     sender = FakeSender()
     await _receive_browser(
         FakeWebSocket(),
         session,
-        settings=settings,
-        tool_profile="optimized",
         sender=sender,  # type: ignore[arg-type]
         store=store,
         session_id="active-prompt-session",
     )
 
-    assert session.updated_agent is not None
-    assert sender.messages[0]["type"] == "prompt_updated"
+    assert sender.messages[0]["type"] == "prompt_update_deferred"
     detail = store.get_session("active-prompt-session")
     assert detail is not None
-    assert detail["events"][0]["type"] == "prompt_updated"
+    assert detail["events"][0]["type"] == "prompt_update_deferred"
 
 
 def test_session_history_endpoints(tmp_path: Path, monkeypatch) -> None:

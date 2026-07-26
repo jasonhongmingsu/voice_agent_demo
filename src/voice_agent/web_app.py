@@ -31,7 +31,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from voice_agent.agent import build_realtime_agent, build_runner
+from voice_agent.agent import build_runner
 from voice_agent.config import PROJECT_ROOT, Settings
 from voice_agent.conversation_store import ConversationStore
 from voice_agent.context import AppContext
@@ -42,7 +42,7 @@ from voice_agent.realtime_options import (
 )
 from voice_agent.restaurant_backend import RestaurantMockBackend
 from voice_agent.telemetry import EventLog
-from voice_agent.tools import ToolProfile
+from voice_agent.tools import get_tool_catalog
 from voice_agent.usage_metering import (
     MeteredOpenAIRealtimeWebSocketModel,
     realtime_usage_payload,
@@ -53,7 +53,6 @@ from voice_agent.usage_metering import (
 WEB_ROOT = PROJECT_ROOT / "web"
 _STORES: dict[Path, ConversationStore] = {}
 _STORES_LOCK = Lock()
-MAX_AGENT_PROMPT_CHARS = 100_000
 AUTH_COOKIE_NAME = "voice_agent_session"
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_ATTEMPT_WINDOW_SECONDS = 300
@@ -185,7 +184,10 @@ class WebAuthenticationMiddleware(BaseHTTPMiddleware):
                 status_code=503,
             )
         if _valid_session_token(request.cookies.get(AUTH_COOKIE_NAME), settings):
-            return await call_next(request)
+            response = await call_next(request)
+            if request.url.path in {"/", "/index.html", "/app.js", "/styles.css"}:
+                response.headers["Cache-Control"] = "no-store"
+            return response
         if request.url.path.startswith("/api/"):
             return JSONResponse({"error": "请先登录"}, status_code=401)
         next_path = quote(_safe_next_path(request.url.path), safe="/")
@@ -215,8 +217,6 @@ def _validated_agent_prompt(value: Any) -> str:
     prompt = value.strip()
     if not prompt:
         raise ValueError("Agent 提示词不能为空")
-    if len(prompt) > MAX_AGENT_PROMPT_CHARS:
-        raise ValueError(f"Agent 提示词最多 {MAX_AGENT_PROMPT_CHARS} 个字符")
     return prompt
 
 
@@ -507,8 +507,6 @@ async def _receive_browser(
     websocket: WebSocket,
     session: Any,
     *,
-    settings: Settings,
-    tool_profile: ToolProfile,
     sender: LockedWebSocketSender,
     store: ConversationStore,
     session_id: str,
@@ -538,34 +536,13 @@ async def _receive_browser(
                 rejection_message="The tester rejected this mock write action.",
             )
         elif event_type == "apply_agent_prompt":
-            try:
-                prompt = _validated_agent_prompt(payload.get("prompt"))
-                updated_agent = build_realtime_agent(
-                    settings,
-                    tool_profile=tool_profile,
-                    prompt_text=prompt,
-                )
-                await session.update_agent(updated_agent)
-                metadata = _prompt_metadata(settings, prompt)
-                audit_payload = {
-                    "sha256": metadata["sha256"],
-                    "characters": metadata["characters"],
+            store.record_event(session_id, "prompt_update_deferred", {})
+            await sender.send_json(
+                {
+                    "type": "prompt_update_deferred",
+                    "message": "提示词已保存；当前会话保持原配置，下一次新会话生效",
                 }
-                store.record_event(session_id, "prompt_updated", audit_payload)
-                await sender.send_json(
-                    {
-                        "type": "prompt_updated",
-                        **audit_payload,
-                        "message": "已应用到当前会话，下一轮回复开始使用新提示词",
-                    }
-                )
-            except Exception as exc:
-                await sender.send_json(
-                    {
-                        "type": "prompt_update_error",
-                        "message": f"提示词应用失败：{exc}",
-                    }
-                )
+            )
         elif event_type == "stop":
             return
 
@@ -602,7 +579,13 @@ async def realtime_websocket(websocket: WebSocket) -> None:
             config=options.to_public_dict(),
         )
         context = AppContext(
-            backend=RestaurantMockBackend.from_prompt(settings.prompt_path),
+            backend=RestaurantMockBackend.from_files(
+                menu_path=settings.mock_menu_path,
+                prompt_path=settings.prompt_path,
+                fallback_path=PROJECT_ROOT / "data/mock_menu.example.json",
+                menu_seed_text=settings.mock_menu_seed,
+                prompt_seed_text=settings.prompt_seed,
+            ),
             event_log=event_log,
         )
         sender = LockedWebSocketSender(websocket)
@@ -646,8 +629,6 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                 _receive_browser(
                     websocket,
                     session,
-                    settings=settings,
-                    tool_profile=options.tool_profile,
                     sender=sender,
                     store=store,
                     session_id=session_id,
@@ -832,7 +813,30 @@ async def prompt_configuration(request: Request) -> JSONResponse:
         prompt = _validated_agent_prompt(payload.get("prompt"))
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
-    return JSONResponse(_save_agent_prompt(settings, prompt))
+    try:
+        return JSONResponse(_save_agent_prompt(settings, prompt))
+    except OSError as exc:
+        return JSONResponse(
+            {
+                "error": (
+                    f"无法写入提示词文件：{settings.prompt_path}。"
+                    "请检查持久磁盘是否已挂载、目录是否可写，并避免把单个文件挂载为只读卷。"
+                    f"系统错误：{exc}"
+                )
+            },
+            status_code=500,
+        )
+
+
+async def tools_catalog(request: Request) -> JSONResponse:
+    settings = Settings.load(require_api_key=False)
+    profile = request.query_params.get("profile", settings.tool_profile).strip().lower()
+    if profile not in {"company", "optimized"}:
+        return JSONResponse(
+            {"error": "profile 只能是 company 或 optimized"},
+            status_code=400,
+        )
+    return JSONResponse(get_tool_catalog(profile))
 
 
 async def sessions_collection(request: Request) -> JSONResponse:
@@ -913,6 +917,7 @@ app = Starlette(
             prompt_configuration,
             methods=["GET", "PUT"],
         ),
+        Route("/api/tools", tools_catalog, methods=["GET"]),
         Route(
             "/api/sessions",
             sessions_collection,

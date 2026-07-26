@@ -10,6 +10,14 @@ const elements = {
   newSessionButton: document.querySelector("#newSessionButton"),
   modelSelect: document.querySelector("#modelSelect"),
   profileSelect: document.querySelector("#profileSelect"),
+  toolCatalogButton: document.querySelector("#toolCatalogButton"),
+  toolCatalogCount: document.querySelector("#toolCatalogCount"),
+  toolCatalogDialog: document.querySelector("#toolCatalogDialog"),
+  closeToolCatalogButton: document.querySelector("#closeToolCatalogButton"),
+  toolCatalogProfile: document.querySelector("#toolCatalogProfile"),
+  toolCatalogStatus: document.querySelector("#toolCatalogStatus"),
+  toolCatalogList: document.querySelector("#toolCatalogList"),
+  toolSpecTemplate: document.querySelector("#toolSpecTemplate"),
   micSelect: document.querySelector("#micSelect"),
   voiceSelect: document.querySelector("#voiceSelect"),
   speedInput: document.querySelector("#speedInput"),
@@ -102,6 +110,7 @@ const state = {
   sessionEnded: false,
   viewingSessionId: null,
   promptSha256: null,
+  toolCatalogProfile: null,
 };
 
 function setConnectionStatus(label, mode = "idle") {
@@ -253,16 +262,102 @@ async function saveAgentPrompt() {
     elements.agentPromptInput.value = payload.prompt;
     elements.agentPromptPath.textContent = `提示词文件：${payload.path}`;
     updatePromptCharacterCount();
-    if (state.socket?.readyState === WebSocket.OPEN) {
-      state.socket.send(JSON.stringify({ type: "apply_agent_prompt", prompt: payload.prompt }));
-      setPromptStatus("已保存，正在应用到当前会话…");
-    } else {
-      setPromptStatus("保存成功；下一次新会话将使用新提示词");
-    }
+    setPromptStatus(
+      state.socket?.readyState === WebSocket.OPEN
+        ? "保存成功；当前会话保持原提示词，下一次新会话生效"
+        : "保存成功；下一次新会话将使用新提示词",
+    );
   } catch (error) {
     setPromptStatus(error.message || "保存失败", true);
   } finally {
     elements.saveAgentPromptButton.disabled = false;
+  }
+}
+
+function setToolCatalogStatus(message, error = false) {
+  elements.toolCatalogStatus.textContent = message;
+  elements.toolCatalogStatus.classList.toggle("error", error);
+}
+
+function renderToolCatalog(payload) {
+  elements.toolCatalogList.replaceChildren();
+  elements.toolCatalogProfile.textContent = payload.profile;
+  elements.toolCatalogCount.textContent = String(payload.count);
+  state.toolCatalogProfile = payload.profile;
+
+  payload.tools.forEach((tool) => {
+    const node = elements.toolSpecTemplate.content.firstElementChild.cloneNode(true);
+    node.querySelector(".tool-spec-name").textContent = tool.name;
+    node.querySelector(".tool-spec-description").textContent = tool.description;
+    node.querySelector(".tool-strict-badge").textContent = tool.strict
+      ? "Strict Schema"
+      : "非 Strict Schema";
+    const approvalBadge = node.querySelector(".tool-approval-badge");
+    approvalBadge.hidden = !tool.needs_approval;
+
+    const tableBody = node.querySelector(".tool-parameter-table tbody");
+    tool.parameters.forEach((parameter) => {
+      const row = document.createElement("tr");
+      const nameCell = document.createElement("td");
+      const typeCell = document.createElement("td");
+      const requirementCell = document.createElement("td");
+      const descriptionCell = document.createElement("td");
+      const requirement = document.createElement("span");
+
+      nameCell.textContent = parameter.name;
+      typeCell.textContent = parameter.type;
+      requirement.className = "parameter-requirement";
+      if (parameter.required) {
+        requirement.textContent = parameter.nullable ? "必传 · 可为 null" : "必传";
+      } else {
+        requirement.textContent = "可选";
+        requirement.classList.add("optional");
+      }
+      requirementCell.append(requirement);
+
+      const constraints = [];
+      if (parameter.minimum != null) constraints.push(`最小值 ${parameter.minimum}`);
+      if (parameter.maximum != null) constraints.push(`最大值 ${parameter.maximum}`);
+      descriptionCell.textContent = [
+        parameter.description,
+        constraints.length ? `（${constraints.join("，")}）` : "",
+      ].filter(Boolean).join(" ");
+
+      row.append(nameCell, typeCell, requirementCell, descriptionCell);
+      tableBody.append(row);
+    });
+
+    node.querySelector(".tool-input-schema").textContent = JSON.stringify(
+      tool.input_schema,
+      null,
+      2,
+    );
+    node.querySelector(".tool-output-success").textContent = JSON.stringify(
+      tool.output_examples.success,
+      null,
+      2,
+    );
+    node.querySelector(".tool-output-failure").textContent = JSON.stringify(
+      tool.output_examples.failure,
+      null,
+      2,
+    );
+    elements.toolCatalogList.append(node);
+  });
+  setToolCatalogStatus(`已加载 ${payload.count} 个工具；内容对应 ${payload.profile} 配置。`);
+}
+
+async function loadToolCatalog() {
+  const profile = elements.profileSelect.value;
+  setToolCatalogStatus("正在加载工具定义…");
+  elements.toolCatalogList.replaceChildren();
+  try {
+    const response = await fetch(`/api/tools?profile=${encodeURIComponent(profile)}`);
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "工具定义加载失败");
+    renderToolCatalog(payload);
+  } catch (error) {
+    setToolCatalogStatus(error.message || "工具定义加载失败", true);
   }
 }
 
@@ -573,6 +668,9 @@ async function handleSocketMessage(event) {
       state.promptSha256 = payload.sha256 || state.promptSha256;
       setPromptStatus(payload.message || "已应用到当前会话");
       break;
+    case "prompt_update_deferred":
+      setPromptStatus(payload.message || "提示词将在下一次新会话生效");
+      break;
     case "prompt_update_error":
       setPromptStatus(payload.message || "当前会话提示词更新失败", true);
       break;
@@ -829,8 +927,22 @@ elements.clearHistoryButton.addEventListener("click", clearSavedSessions);
 elements.saveEvaluationButton.addEventListener("click", saveEvaluation);
 elements.saveAgentPromptButton.addEventListener("click", saveAgentPrompt);
 elements.agentPromptInput.addEventListener("input", updatePromptCharacterCount);
+elements.toolCatalogButton.addEventListener("click", () => {
+  elements.toolCatalogDialog.showModal();
+  loadToolCatalog();
+});
+elements.closeToolCatalogButton.addEventListener("click", () => {
+  elements.toolCatalogDialog.close();
+});
+elements.toolCatalogDialog.addEventListener("click", (event) => {
+  if (event.target === elements.toolCatalogDialog) elements.toolCatalogDialog.close();
+});
 elements.modelSelect.addEventListener("change", () => {
   elements.modelName.textContent = elements.modelSelect.value;
+});
+elements.profileSelect.addEventListener("change", () => {
+  state.toolCatalogProfile = null;
+  if (elements.toolCatalogDialog.open) loadToolCatalog();
 });
 elements.voiceSelect.addEventListener("change", () => {
   elements.voiceName.textContent = `Voice · ${elements.voiceSelect.value}`;

@@ -48,6 +48,10 @@
             <option value="company">Company 截图版</option>
           </select>
           <p class="field-help">修正版用于正常测试，截图版用于公平对照。</p>
+          <button class="tool-catalog-trigger" id="toolCatalogButton" type="button">
+            <span>查看全部工具、入参与出参</span>
+            <strong id="toolCatalogCount">4</strong>
+          </button>
 
           <label class="field-label" for="micSelect">麦克风</label>
           <select id="micSelect" class="select-control" data-session-control>
@@ -210,11 +214,10 @@
           <details class="agent-prompt-editor">
             <summary>Agent 主提示词</summary>
             <div class="agent-prompt-body">
-              <p>这里控制角色、点餐流程和工具调用规则，与上面的“转写提示词”不同。</p>
+              <p>这里控制角色、点餐流程和工具调用规则；保存后仅下一次新会话生效。Mock 菜单已独立存储，不要求提示词包含 [dishId] 菜名。</p>
               <textarea
                 id="agentPromptInput"
                 rows="16"
-                maxlength="100000"
                 spellcheck="false"
                 placeholder="正在加载公司 Agent 提示词…"
               ></textarea>
@@ -222,7 +225,7 @@
                 <span id="agentPromptPath">提示词文件：—</span>
                 <span id="agentPromptCharacters">0 字符</span>
               </div>
-              <button id="saveAgentPromptButton" type="button">保存并应用提示词</button>
+              <button id="saveAgentPromptButton" type="button">保存提示词（下次会话生效）</button>
               <p class="prompt-save-status" id="agentPromptStatus" role="status"></p>
             </div>
           </details>
@@ -416,10 +419,80 @@
       </main>
     </div>
 
+    <dialog class="tool-catalog-dialog" id="toolCatalogDialog" aria-labelledby="toolCatalogTitle">
+      <div class="tool-catalog-shell">
+        <header class="tool-catalog-header">
+          <div>
+            <p class="section-label">FUNCTION TOOL CATALOG</p>
+            <h2 id="toolCatalogTitle">工具定义与数据结构</h2>
+          </div>
+          <button id="closeToolCatalogButton" type="button" aria-label="关闭工具目录">关闭</button>
+        </header>
+        <div class="tool-catalog-intro">
+          <span class="tool-profile-badge" id="toolCatalogProfile">—</span>
+          <p>这里展示当前工具配置实际发送给模型的入参 Schema，以及本地 Mock 后端可能返回的成功和失败结果。</p>
+        </div>
+        <p class="tool-catalog-status" id="toolCatalogStatus" role="status">正在加载工具定义…</p>
+        <div class="tool-spec-list" id="toolCatalogList"></div>
+      </div>
+    </dialog>
+
     <template id="messageTemplate">
       <article class="message-row">
         <div class="message-meta"></div>
         <div class="message-bubble"></div>
+      </article>
+    </template>
+
+    <template id="toolSpecTemplate">
+      <article class="tool-spec-card">
+        <header>
+          <div>
+            <span class="tool-kicker">FUNCTION TOOL</span>
+            <h3 class="tool-spec-name"></h3>
+          </div>
+          <div class="tool-spec-badges">
+            <span class="tool-strict-badge"></span>
+            <span class="tool-approval-badge" hidden>需要人工批准</span>
+          </div>
+        </header>
+        <p class="tool-spec-description"></p>
+        <section>
+          <h4>入参</h4>
+          <div class="tool-parameter-table-wrap">
+            <table class="tool-parameter-table">
+              <thead>
+                <tr>
+                  <th>参数</th>
+                  <th>类型</th>
+                  <th>要求</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <details class="tool-schema-details">
+            <summary>查看完整 JSON Schema</summary>
+            <pre class="tool-input-schema"></pre>
+          </details>
+        </section>
+        <section>
+          <div class="tool-output-heading">
+            <h4>出参</h4>
+            <span>返回给模型的 JSON 字符串</span>
+          </div>
+          <div class="tool-output-grid">
+            <div>
+              <strong>成功示例</strong>
+              <pre class="tool-output-success"></pre>
+            </div>
+            <div>
+              <strong>失败示例</strong>
+              <pre class="tool-output-failure"></pre>
+            </div>
+          </div>
+        </section>
       </article>
     </template>
 

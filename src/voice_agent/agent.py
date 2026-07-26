@@ -29,9 +29,12 @@ def build_realtime_agent(
         agent: RealtimeAgent[AppContext],
     ) -> str:
         del agent
-        return base_prompt.replace(
+        rendered_prompt = base_prompt.replace(
             "{last_order_result}",
             context.context.backend.historical_order_text(),
+        )
+        return rendered_prompt + context.context.backend.instructions_menu_suffix(
+            rendered_prompt
         )
 
     return RealtimeAgent(

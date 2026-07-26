@@ -17,6 +17,7 @@ build/
 logs/*.jsonl
 eval_results/*.json
 data/*.sqlite3*
+data/mock_menu.json
 recordings/
 audio_captures/
 
