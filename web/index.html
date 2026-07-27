@@ -214,7 +214,7 @@
           <details class="agent-prompt-editor">
             <summary>Agent 主提示词</summary>
             <div class="agent-prompt-body">
-              <p>这里控制角色、点餐流程和工具调用规则；保存后仅下一次新会话生效。Mock 菜单已独立存储，不要求提示词包含 [dishId] 菜名。</p>
+              <p>这里可以自由填写角色、菜单、对话流程和工具调用规则，没有菜单格式限制。保存后下一次新会话生效；系统只向 Agent 提供这份 Prompt 和工具定义，工具参数与 Mock 返回结果由你在对话时间线中人工检查。</p>
               <textarea
                 id="agentPromptInput"
                 rows="16"
@@ -430,7 +430,7 @@
         </header>
         <div class="tool-catalog-intro">
           <span class="tool-profile-badge" id="toolCatalogProfile">—</span>
-          <p>这里展示当前工具配置实际发送给模型的入参 Schema，以及本地 Mock 后端可能返回的成功和失败结果。</p>
+          <p>这里展示当前工具配置实际发送给模型的入参 Schema，以及观察模式 Mock 后端返回给模型的结果。Mock 不判断菜单或业务参数是否正确；不符合 JSON Schema 的调用会在进入 Mock 前失败。</p>
         </div>
         <p class="tool-catalog-status" id="toolCatalogStatus" role="status">正在加载工具定义…</p>
         <div class="tool-spec-list" id="toolCatalogList"></div>
@@ -488,7 +488,7 @@
               <pre class="tool-output-success"></pre>
             </div>
             <div>
-              <strong>失败示例</strong>
+              <strong>结构错误说明</strong>
               <pre class="tool-output-failure"></pre>
             </div>
           </div>

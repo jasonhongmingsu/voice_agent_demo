@@ -83,47 +83,79 @@ SAMPLE_CART_ITEM = {
     "options": [],
 }
 
-COMMON_FAILURE_EXAMPLE = {
-    "ok": False,
-    "reason": "dishId 不在菜单中",
-    "dishId": 9999,
+SAMPLE_CART_ARGUMENT = {
+    "dishName": "Example Dish",
+    "dishId": 1001,
+    "sizeName": None,
+    "quantity": 1,
+    "comboSelections": [],
+}
+
+SCHEMA_REJECTION_EXAMPLE = {
+    "executed": False,
+    "reason": "参数不符合工具 JSON Schema，调用不会进入 Mock 后端",
 }
 
 TOOL_OUTPUT_EXAMPLES = {
     "add_or_update_cart_by_id": {
         "success": {
             "ok": True,
+            "mockMode": "observation_only",
             "action": "updated",
             "sourceTool": "add_or_update_cart_by_id",
+            "receivedArguments": {
+                "orderType": "pickup",
+                "dishName": "Example Dish",
+                "dishId": 1001,
+                "sizeName": None,
+                "quantity": 1,
+                "options": [],
+            },
             "item": SAMPLE_CART_ITEM,
             "cart": [SAMPLE_CART_ITEM],
         },
-        "failure": COMMON_FAILURE_EXAMPLE,
+        "failure": SCHEMA_REJECTION_EXAMPLE,
     },
     "add_multiple_items": {
         "success": {
             "ok": True,
+            "mockMode": "observation_only",
+            "receivedArguments": {
+                "orderType": "pickup",
+                "itemList": [SAMPLE_CART_ARGUMENT],
+            },
             "addedItems": [SAMPLE_CART_ITEM],
             "cart": [SAMPLE_CART_ITEM],
         },
-        "failure": {
-            "ok": False,
-            "reason": "itemList 不能为空",
-        },
+        "failure": SCHEMA_REJECTION_EXAMPLE,
     },
     "add_or_update_cart": {
         "success": {
             "ok": True,
+            "mockMode": "observation_only",
             "action": "added",
             "sourceTool": "add_or_update_cart",
+            "receivedArguments": {
+                "orderType": "pickup",
+                "dishName": "Example Dish",
+                "dishId": 1001,
+                "sizeName": None,
+                "quantity": 1,
+                "options": [],
+            },
             "item": SAMPLE_CART_ITEM,
             "cart": [SAMPLE_CART_ITEM],
         },
-        "failure": COMMON_FAILURE_EXAMPLE,
+        "failure": SCHEMA_REJECTION_EXAMPLE,
     },
     "place_order": {
         "success": {
             "ok": True,
+            "mockMode": "observation_only",
+            "receivedArguments": {
+                "orderType": "pickup",
+                "orderNotes": [],
+            },
             "order": {
                 "orderId": "MOCK-0001",
                 "orderType": "pickup",
@@ -132,10 +164,7 @@ TOOL_OUTPUT_EXAMPLES = {
                 "status": "placed",
             },
         },
-        "failure": {
-            "ok": False,
-            "reason": "购物车为空，不能下单",
-        },
+        "failure": SCHEMA_REJECTION_EXAMPLE,
     },
 }
 

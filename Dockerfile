@@ -14,7 +14,6 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 COPY web ./web
 COPY prompts/company_agent.example.txt ./prompts/company_agent.txt
-COPY data/mock_menu.example.json ./data/mock_menu.example.json
 
 RUN pip install --no-cache-dir -e . \
     && mkdir -p /var/data /app/data /app/logs

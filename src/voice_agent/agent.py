@@ -29,12 +29,9 @@ def build_realtime_agent(
         agent: RealtimeAgent[AppContext],
     ) -> str:
         del agent
-        rendered_prompt = base_prompt.replace(
+        return base_prompt.replace(
             "{last_order_result}",
             context.context.backend.historical_order_text(),
-        )
-        return rendered_prompt + context.context.backend.instructions_menu_suffix(
-            rendered_prompt
         )
 
     return RealtimeAgent(
@@ -52,11 +49,16 @@ def build_runner(
     model_settings: dict[str, Any] | None = None,
     model: RealtimeModel | None = None,
     agent: RealtimeAgent[AppContext] | None = None,
+    prompt_text: str | None = None,
 ) -> RealtimeRunner:
     profile = tool_profile or settings.tool_profile
     if profile not in {"company", "optimized"}:
         raise ValueError("TOOL_PROFILE 只能是 company 或 optimized")
-    starting_agent = agent or build_realtime_agent(settings, tool_profile=profile)
+    starting_agent = agent or build_realtime_agent(
+        settings,
+        tool_profile=profile,
+        prompt_text=prompt_text,
+    )
     default_model_settings: dict[str, Any] = {
         "model_name": settings.model,
         "audio": {

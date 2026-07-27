@@ -10,7 +10,7 @@ from agents.realtime import RealtimePlaybackTracker
 
 from voice_agent.agent import build_runner
 from voice_agent.audio import AudioPlayer, Microphone, describe_audio_devices
-from voice_agent.config import PROJECT_ROOT, Settings
+from voice_agent.config import Settings
 from voice_agent.context import AppContext
 from voice_agent.restaurant_backend import RestaurantMockBackend
 from voice_agent.telemetry import EventLog
@@ -87,17 +87,16 @@ async def run(args: argparse.Namespace) -> None:
     settings = Settings.load()
     event_log = EventLog(settings.log_dir)
     profile = args.tool_profile or settings.tool_profile
+    prompt_text = settings.read_prompt()
     context = AppContext(
-        backend=RestaurantMockBackend.from_files(
-            menu_path=settings.mock_menu_path,
-            prompt_path=settings.prompt_path,
-            fallback_path=PROJECT_ROOT / "data/mock_menu.example.json",
-            menu_seed_text=settings.mock_menu_seed,
-            prompt_seed_text=settings.prompt_seed,
-        ),
+        backend=RestaurantMockBackend(),
         event_log=event_log,
     )
-    runner = build_runner(settings, tool_profile=profile)
+    runner = build_runner(
+        settings,
+        tool_profile=profile,
+        prompt_text=prompt_text,
+    )
     tracker = RealtimePlaybackTracker()
     session = await runner.run(
         context=context,

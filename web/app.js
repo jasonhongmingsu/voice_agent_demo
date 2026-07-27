@@ -222,6 +222,11 @@ function updatePromptCharacterCount() {
   elements.agentPromptCharacters.textContent = `${formatInteger(elements.agentPromptInput.value.length)} 字符`;
 }
 
+function handleAgentPromptInput() {
+  updatePromptCharacterCount();
+  setPromptStatus("当前修改尚未保存");
+}
+
 function setPromptStatus(message, error = false) {
   elements.agentPromptStatus.textContent = message;
   elements.agentPromptStatus.classList.toggle("error", error);
@@ -264,8 +269,8 @@ async function saveAgentPrompt() {
     updatePromptCharacterCount();
     setPromptStatus(
       state.socket?.readyState === WebSocket.OPEN
-        ? "保存成功；当前会话保持原提示词，下一次新会话生效"
-        : "保存成功；下一次新会话将使用新提示词",
+        ? "保存成功；当前会话保持原 Prompt，下一次新会话生效"
+        : "保存成功；下一次新会话将使用新 Prompt",
     );
   } catch (error) {
     setPromptStatus(error.message || "保存失败", true);
@@ -926,7 +931,7 @@ elements.refreshHistoryButton.addEventListener("click", loadSessionHistory);
 elements.clearHistoryButton.addEventListener("click", clearSavedSessions);
 elements.saveEvaluationButton.addEventListener("click", saveEvaluation);
 elements.saveAgentPromptButton.addEventListener("click", saveAgentPrompt);
-elements.agentPromptInput.addEventListener("input", updatePromptCharacterCount);
+elements.agentPromptInput.addEventListener("input", handleAgentPromptInput);
 elements.toolCatalogButton.addEventListener("click", () => {
   elements.toolCatalogDialog.showModal();
   loadToolCatalog();

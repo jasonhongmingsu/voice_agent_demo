@@ -121,7 +121,8 @@ def test_tool_catalog_exposes_runtime_schemas_and_mock_outputs() -> None:
     assert parameters["sizeName"]["required"] is True
     assert parameters["sizeName"]["nullable"] is True
     assert add_tool["output_examples"]["success"]["ok"] is True
-    assert add_tool["output_examples"]["failure"]["ok"] is False
+    assert add_tool["output_examples"]["success"]["mockMode"] == "observation_only"
+    assert add_tool["output_examples"]["failure"]["executed"] is False
     assert tools["place_order"]["needs_approval"] is True
 
     assert company.status_code == 200
@@ -139,22 +140,54 @@ def test_agent_prompt_can_be_loaded_and_saved(
     monkeypatch,
 ) -> None:
     prompt_path = tmp_path / "company_agent.txt"
-    prompt_path.write_text("Original agent instructions", encoding="utf-8")
+    prompt_path.write_text(
+        "Original agent instructions\n[827] Edamame ($5.99)",
+        encoding="utf-8",
+    )
     monkeypatch.setenv("AGENT_PROMPT_FILE", str(prompt_path))
+    updated_prompt = (
+        "Updated ordering instructions\n"
+        "[828] Popcorn Chicken ($9.99)\n"
+        "[999] Beef Noodles ($15.99)"
+    )
 
     with TestClient(app) as client:
         _login(client)
         loaded = client.get("/api/prompt")
         saved = client.put(
             "/api/prompt",
-            json={"prompt": "Updated ordering instructions"},
+            json={"prompt": updated_prompt},
         )
 
     assert loaded.status_code == 200
-    assert loaded.json()["prompt"] == "Original agent instructions"
+    assert loaded.json()["prompt"].startswith("Original agent instructions")
     assert saved.status_code == 200
-    assert saved.json()["characters"] == len("Updated ordering instructions")
-    assert prompt_path.read_text(encoding="utf-8") == "Updated ordering instructions\n"
+    assert saved.json()["characters"] == len(updated_prompt)
+    assert prompt_path.read_text(encoding="utf-8") == f"{updated_prompt}\n"
+
+
+def test_agent_prompt_without_menu_is_allowed(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    prompt_path = tmp_path / "company_agent.txt"
+    original_prompt = "Original instructions\n[827] Edamame ($5.99)"
+    prompt_path.write_text(original_prompt, encoding="utf-8")
+    monkeypatch.setenv("AGENT_PROMPT_FILE", str(prompt_path))
+
+    with TestClient(app) as client:
+        _login(client)
+        saved = client.put(
+            "/api/prompt",
+            json={"prompt": "Updated instructions without a menu"},
+        )
+
+    assert saved.status_code == 200
+    assert saved.json()["prompt"] == "Updated instructions without a menu"
+    assert (
+        prompt_path.read_text(encoding="utf-8")
+        == "Updated instructions without a menu\n"
+    )
 
 
 def test_agent_prompt_has_no_application_character_limit(

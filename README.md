@@ -86,7 +86,7 @@ voice-agent-web
 
 展开“高级 Realtime 参数”可以配置 Voice、语速、推理强度、单轮输出上限、输出模式、工具策略、Semantic/Server VAD、打断、降噪、转写和并行工具调用。参数在新会话建立时生效，会话进行期间会锁定。
 
-“转写提示词”只给输入音频转写模型提供菜名、品牌或专有词线索，不控制 Agent 的角色和工具行为。真正的公司 Agent 主提示词来自 `.env` 中 `AGENT_PROMPT_FILE` 指向的文件，当前默认是 `prompts/company_agent.txt`。页面中的“Agent 主提示词”可以读取、编辑并保存这个文件：没有活动会话时从下一条新会话生效；活动会话中保存后会通过 `session.update` 从下一轮回复开始生效，不会清空已有对话和购物车。
+“转写提示词”只给输入音频转写模型提供菜名、品牌或专有词线索，不控制 Agent 的角色和工具行为。真正的公司 Agent 主提示词来自 `.env` 中 `AGENT_PROMPT_FILE` 指向的文件，当前默认是 `prompts/company_agent.txt`。页面中的“Agent 主提示词”可以读取、自由编辑并保存这个文件，不要求使用特定菜单格式。系统只把这份 Prompt 与工具定义提供给 Agent；Mock 工具不根据菜单判定业务正确性，只记录调用参数、更新演示状态并返回可观察结果，供测试者在时间线中人工判断。保存后的 Prompt 从下一次新会话开始生效，当前活动会话保持其启动时的 Prompt 快照。
 
 一个浏览器会话会持续保留上下文和 Mock 购物车，因此可以连续追问或修改数量。页面会显示：
 
@@ -180,6 +180,8 @@ voice-tool-eval --profile both
 完整 A/B 指标、测试话术和建议门槛见 `docs/experiment_plan.md`。
 
 ## 6. 部署到美国 Render
+
+通用部署文件、环境变量和 Docker 运行说明见 [`docs/deployment_guide.md`](docs/deployment_guide.md)。
 
 仓库根目录包含 `Dockerfile`、`.dockerignore` 和 `render.yaml`。Blueprint 默认部署到美国 Oregon，使用 Starter Web Service 和 1GB 持久磁盘，健康检查路径为 `/healthz`。
 

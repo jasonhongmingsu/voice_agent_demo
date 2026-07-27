@@ -17,6 +17,7 @@ build/
 logs/*.jsonl
 eval_results/*.json
 data/*.sqlite3*
+# Legacy generated menu files are unused; keep any local copy out of Git.
 data/mock_menu.json
 recordings/
 audio_captures/

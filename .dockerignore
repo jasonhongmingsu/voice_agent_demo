@@ -11,7 +11,6 @@ __pycache__
 build
 dist
 data/*
-!data/mock_menu.example.json
 logs
 recordings
 audio_captures

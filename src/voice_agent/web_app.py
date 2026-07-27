@@ -578,14 +578,9 @@ async def realtime_websocket(websocket: WebSocket) -> None:
             tool_profile=options.tool_profile,
             config=options.to_public_dict(),
         )
+        prompt_text = settings.read_prompt()
         context = AppContext(
-            backend=RestaurantMockBackend.from_files(
-                menu_path=settings.mock_menu_path,
-                prompt_path=settings.prompt_path,
-                fallback_path=PROJECT_ROOT / "data/mock_menu.example.json",
-                menu_seed_text=settings.mock_menu_seed,
-                prompt_seed_text=settings.prompt_seed,
-            ),
+            backend=RestaurantMockBackend(),
             event_log=event_log,
         )
         sender = LockedWebSocketSender(websocket)
@@ -602,6 +597,7 @@ async def realtime_websocket(websocket: WebSocket) -> None:
             tool_profile=options.tool_profile,
             model_settings=options.to_model_settings(),
             model=metered_model,
+            prompt_text=prompt_text,
         )
         session = await runner.run(context=context, model_config={"api_key": settings.api_key})
         bridge = SessionEventBridge(sender, event_log, store, session_id)

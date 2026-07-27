@@ -39,8 +39,6 @@ class Settings:
     voice: str
     prompt_path: Path
     prompt_seed: str = field(repr=False)
-    mock_menu_path: Path
-    mock_menu_seed: str = field(repr=False)
     log_dir: Path
     conversation_db_path: Path
     input_device: int | str | None
@@ -88,10 +86,6 @@ class Settings:
             voice=os.getenv("OPENAI_REALTIME_VOICE", "ash").strip(),
             prompt_path=prompt_path,
             prompt_seed=prompt_seed,
-            mock_menu_path=_project_path(
-                os.getenv("MOCK_MENU_FILE", "data/mock_menu.json")
-            ),
-            mock_menu_seed=os.getenv("MOCK_MENU_TEXT", "").strip(),
             log_dir=_project_path(os.getenv("REALTIME_LOG_DIR", "logs")),
             conversation_db_path=_project_path(
                 os.getenv("CONVERSATION_DB_PATH", "data/conversations.sqlite3")

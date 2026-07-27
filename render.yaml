@@ -25,8 +25,6 @@ services:
         sync: false
       - key: AGENT_PROMPT_FILE
         value: /var/data/company_agent.txt
-      - key: MOCK_MENU_FILE
-        value: /var/data/mock_menu.json
       - key: CONVERSATION_DB_PATH
         value: /var/data/conversations.sqlite3
       - key: REALTIME_LOG_DIR
